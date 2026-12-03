@@ -215,17 +215,16 @@ function bancoDeMentira() {
       if (tabela === "messages") {
         return {
           select: () => {
-            let org: unknown = null;
-            let ids: unknown[] = [];
+            const filtros: Array<(l: Linha) => boolean> = [];
             const q = {
-              eq: (_c: string, v: unknown) => ((org = v), q),
-              in: (_c: string, v: unknown[]) => ((ids = v), q),
+              eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
+              in: (c: string, vs: unknown[]) => (filtros.push((l) => vs.includes(l[c])), q),
               then: (ok: (v: unknown) => unknown) =>
                 Promise.resolve(
                   ok({
                     data: messages
-                      .filter((m) => m.organization_id === org && ids.includes(m.external_id))
-                      .map((m) => ({ external_id: m.external_id })),
+                      .filter((m) => filtros.every((f) => f(m)))
+                      .map((m) => ({ external_id: m.external_id, metadata: m.metadata ?? null })),
                     error: null,
                   }),
                 ),
@@ -483,6 +482,20 @@ describe("rodarUmaRodada", () => {
     expect(r).toEqual({ status: "concluida", gravadas: 3, existentes: 1 });
     expect(db.messages.filter((m) => m.external_id === "A2")).toHaveLength(1);
     expect(db.importacoes.get(IMP)).toMatchObject({ mensagens_existentes: 1, mensagens_gravadas: 3 });
+  });
+
+  it("Foco 2: o ao vivo gravou pelo @lid e o acervo traz o telefone: a cauda do id casa e não duplica", async () => {
+    const db = bancoDeMentira();
+    novaImportacao(db);
+    // O WAHA 2026.11.1 devolve o chat pelo telefone; o webhook tinha gravado pelo lid.
+    const quando = new Date((agora - 3 * DIA) * 1000).toISOString();
+    db.messages.push({ organization_id: ORG, channel_session_id: SESSAO, external_id: "false_999999999999999@lid_A1", sent_at: quando });
+    // Mesma cauda em OUTRA sessão não é a mesma mensagem.
+    db.messages.push({ organization_id: ORG, channel_session_id: "outra", external_id: "false_888@lid_B1", sent_at: new Date((agora - 5 * DIA) * 1000).toISOString() });
+    const r = await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
+    expect(r).toEqual({ status: "concluida", gravadas: 3, existentes: 1 });
+    expect(db.messages.some((m) => m.external_id === `false_${TEL}_A1`)).toBe(false);
+    expect(db.messages.some((m) => m.external_id === `false_${LID}_B1`)).toBe(true);
   });
 
   it("Foco 2: corrida com o webhook (23505 no insert) vira existente e a rodada segue", async () => {

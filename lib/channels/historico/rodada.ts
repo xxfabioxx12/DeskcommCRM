@@ -72,8 +72,10 @@ import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
 import { resumirErroDaImportacao } from "@/lib/channels/historico/resumo-do-erro";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { getWahaClient } from "@/lib/waha/client";
+import { bareWaMessageId } from "@/lib/waha/message-id";
 import {
   bodyOf,
+  dataDoTimestamp,
   ehReacao,
   notifyNameOf,
   parseChatId,
@@ -829,6 +831,31 @@ async function gravarMensagens(
     linhasAchadas.filter((m) => m.metadata?.importacao_id === imp.id).map((m) => m.external_id),
   );
 
+  // O acervo pode trazer o chat pelo telefone (`false_<tel>@c.us_<chave>`) quando o
+  // ao vivo gravou pelo lid (`false_<lid>@lid_<chave>`): os candidatos não se cruzam,
+  // mas a chave do WhatsApp (a cauda do id) é a mesma. Confere pela cauda, só na
+  // MESMA sessão e no MESMO instante, para não casar mensagem de outro canal.
+  const semPar = mensagens.filter((p, i) => p.id && !(candidatos[i] ?? []).some((c) => ja.has(c)));
+  const instantes = [...new Set(semPar.map((p) => dataDoTimestamp(p.timestamp, new Date(0).toISOString())))];
+  const { data: doInstante, error: erroDoInstante } = await buscaEmLotes(
+    instantes,
+    (lote) =>
+      admin
+        .from("messages")
+        .select("external_id, metadata")
+        .eq("organization_id", imp.organization_id)
+        .eq("channel_session_id", imp.channel_session_id)
+        .in("sent_at", lote),
+    { bytesPorLote: BYTES_DE_CANDIDATOS_POR_CONSULTA },
+  );
+  if (erroDoInstante) throw new Error(`messages_consulta: ${mensagemDeErro(erroDoInstante)}`);
+  const caudaPropria = new Map<string, boolean>();
+  for (const m of (doInstante ?? []) as Array<{ external_id: string | null; metadata?: Record<string, unknown> | null }>) {
+    if (!m.external_id) continue;
+    const cauda = bareWaMessageId(m.external_id);
+    caudaPropria.set(cauda, caudaPropria.get(cauda) === true || m.metadata?.importacao_id === imp.id);
+  }
+
   const novas: Array<{ linha: LinhaDeMensagemImportada; p: WahaPayload }> = [];
   const vistos = new Set<string>();
   mensagens.forEach((p, i) => {
@@ -841,8 +868,10 @@ async function gravarMensagens(
     const linha = { ...mapeada, metadata: { ...mapeada.metadata, importacao_id: imp.id } };
     const doCandidato = candidatos[i] ?? [];
     if (doCandidato.some((c) => proprias.has(c))) return;
+    const cauda = p.id ? caudaPropria.get(bareWaMessageId(p.id)) : undefined;
+    if (cauda === true) return;
     // Repetida na própria página também é existente: o lote não pode colidir consigo.
-    if (doCandidato.some((c) => ja.has(c)) || vistos.has(linha.external_id)) {
+    if (doCandidato.some((c) => ja.has(c)) || cauda === false || vistos.has(linha.external_id)) {
       conta.existentes += 1;
       return;
     }
