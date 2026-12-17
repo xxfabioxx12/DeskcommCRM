@@ -7,13 +7,15 @@
  * para o operador. Sem este teste o campo viaja do banco até aqui sem ninguém
  * conferir a última ponta — e a prévia volta a cortar calada.
  */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // `DEFAULT_CHANNEL_PROVIDER` é o número de QR Code (não exige template), sem escrever o nome dele.
 import { CHANNEL_PROVIDER_META, DEFAULT_CHANNEL_PROVIDER } from "@/lib/channels/capabilities";
 
 import { NovaCampanha } from "./_client";
+
+const router = vi.hoisted(() => ({ push: vi.fn() }));
 
 const previa = vi.hoisted(() => ({
   isPending: false,
@@ -30,9 +32,11 @@ const previa = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: router.push, replace: vi.fn() }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 const criar = vi.hoisted(() => ({ mutateAsync: vi.fn(), isPending: false }));
+// O teste do oficial (#6378) chama o mesmo dublê por este nome.
+const criarCampanha = criar;
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useCriarCampanha: () => criar,
   usePreviaDaAudiencia: () => previa,
@@ -117,5 +121,38 @@ describe("número que exige template", () => {
     expect(corpo.channel_session_ids).toEqual(["s-qr-2"]);
     expect(corpo.message_mode).toBe("text");
     expect(corpo.message_body).toBe("Oi {{nome}}");
+  });
+});
+
+/**
+ * #6378: quando a rota recusa a criação (ex.: 409 "Este canal não envia
+ * campanhas."), a recusa JÁ aparece na tela pelo onError do hook — o que não
+ * pode acontecer é a promessa rejeitada escapar do `void salvar()` como
+ * rejeição não tratada (o navegador registra um `pageerror`).
+ */
+describe("a recusa da rota ao salvar não escapa como rejeição não tratada", () => {
+  beforeEach(() => {
+    router.push.mockClear();
+    criarCampanha.mutateAsync.mockReset();
+  });
+
+  it("salvar com a rota recusando: não navega e o console fica limpo", async () => {
+    canais.data = [{ id: "num-1", display_name: "Número 1" }];
+    criarCampanha.mutateAsync.mockRejectedValue(new Error("Este canal não envia campanhas."));
+    render(<NovaCampanha />);
+
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Campanha recusada" } });
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Olá!" } });
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), { target: { value: "etiqueta" } });
+
+    // Com o defeito, o flush da cadeia de promessas aqui solta a rejeição não
+    // tratada e derruba esta suíte.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+    });
+
+    expect(criarCampanha.mutateAsync).toHaveBeenCalledOnce();
+    expect(router.push).not.toHaveBeenCalled();
   });
 });

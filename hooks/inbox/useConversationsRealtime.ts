@@ -341,6 +341,7 @@ export function useConversationsRealtime(
       : undefined,
     onChange,
     enabled: !!orgId,
+    queryKeys: [queryKey, ["conversation-counts"]],
   });
 
   /**

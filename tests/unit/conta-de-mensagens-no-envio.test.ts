@@ -123,7 +123,7 @@ describe("a credencial lê a conta da sessão", () => {
 
 describe("webhook do número oficial", () => {
   it("⭐ aceita a WABA e a conta de mensagens, recusa outra", () => {
-    const sessao = { id: "s", organizationId: ORG, wabaId: "1604858698014735", contaDeMensagensId: CONTA };
+    const sessao = { id: "s", organizationId: ORG, wabaId: "1604858698014735", phoneNumberId: null, contaDeMensagensId: CONTA };
     expect(eventoDaSessao(sessao, "1604858698014735")).toBe(true);
     expect(eventoDaSessao(sessao, CONTA)).toBe(true);
     expect(eventoDaSessao(sessao, "999999999")).toBe(false);

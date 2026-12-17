@@ -1,4 +1,7 @@
 import { ConfigurarChatBarbearia } from "./_chat-barbearia";
+import { AssistenteDaEmpresaForm } from "./_assistente";
+import { moduloLigado } from "@/lib/instalacao/modulos";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
@@ -69,6 +72,7 @@ export default async function TenantSettingsPage() {
   const camposDeCompra = camposDoNegocioDosFunis(funis ?? []);
 
   const row = (data ?? null) as OrgRow | null;
+  const ofereceAssistente = row && (await moduloLigado(createAdminClient(), "studio", activeOrg.orgId));
   const idioma = user.idioma;
   // O bloco lido pela MESMA função que o relatório lê (`art15DoControlador`):
   // o que a tela mostra é o que o PDF vai imprimir, inclusive o `null` de quem
@@ -133,6 +137,13 @@ export default async function TenantSettingsPage() {
         <ConfigurarChatBarbearia
           key={`chat-${activeOrg.orgId}`}
           initial={chatBarbeariaLigado(row.settings)}
+        />
+      )}
+      {ofereceAssistente && (
+        <AssistenteDaEmpresaForm
+          key={activeOrg.orgId}
+          organizacao={activeOrg.orgId}
+          habilitado={capacidadesLigadas(row.settings, ["studio"]).includes("assistente_do_crm")}
         />
       )}
       {row && <InboxDaEmpresaForm initial={row.interface_settings} />}

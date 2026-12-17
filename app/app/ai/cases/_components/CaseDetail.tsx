@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCase, useConcluirCaso } from "@/hooks/ai/useCases";
 import { useConversaDoCaso } from "@/hooks/ai/useConversaDoCaso";
+import { ApiError } from "@/lib/api/types";
 import { STATUS_BADGE_VARIANT, STATUS_LABEL, caseEventLabel } from "@/lib/ai/case-copy";
 import type { Message } from "@/lib/types/messaging";
 import { cn } from "@/lib/utils";
@@ -51,7 +52,7 @@ export function CaseDetail({
 }) {
   const localeDaData = useLocaleDeData();
   const t = useT();
-  const { data, isLoading } = useCase(caseId);
+  const { data, isLoading, isError, error } = useCase(caseId);
   const concluir = useConcluirCaso();
   const [confirmando, setConfirmando] = useState(false);
   const [nota, setNota] = useState("");
@@ -61,6 +62,20 @@ export function CaseDetail({
       <div className="flex h-full flex-col items-center justify-center gap-1 py-16 text-center">
         <p className="text-sm font-medium">{t("Selecione um caso à esquerda")}</p>
         <p className="text-xs text-muted-foreground">{t("O atendimento e o botão de concluir aparecem aqui.")}</p>
+      </div>
+    );
+  }
+
+  // Só sem dado: um poll de 60 s que falha deixa isError=true COM o caso
+  // anterior em `data`, e trocar a tela aqui apagaria o rascunho da resposta.
+  if (isError && !data) {
+    const notFound = error instanceof ApiError && error.status === 404;
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-1 py-16 text-center">
+        <p className="text-sm font-medium">
+          {notFound ? t("Caso não encontrado.") : t("Falha ao carregar o caso.")}
+        </p>
+        <p className="text-xs text-muted-foreground">{t("Selecione um caso à esquerda")}</p>
       </div>
     );
   }

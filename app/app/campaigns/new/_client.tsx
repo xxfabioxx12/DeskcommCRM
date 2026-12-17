@@ -51,7 +51,7 @@ export function NovaCampanha() {
   const router = useRouter();
   const canais = useChannelSessions();
   const criar = useCriarCampanha();
-  const previa = usePreviaDaAudiencia();
+  const consulta = usePreviaDaAudiencia();
 
   const [nome, setNome] = useState("");
   const [canal, setCanal] = useState("");
@@ -67,7 +67,13 @@ export function NovaCampanha() {
    */
   const [planilhaAberta, setPlanilhaAberta] = useState(false);
   const [etiquetaDaLeva, setEtiquetaDaLeva] = useState("");
-  const [leva, setLeva] = useState<{ importados: number; jaExistiam: number } | null>(null);
+  // #6227 (oficial 1.153) — o resumo da leva mostra QUEM ENTROU na lista (ganharam a
+  // etiqueta dela), e não só os contatos criados.
+  const [leva, setLeva] = useState<{
+    importados: number;
+    jaExistiam: number;
+    entraramNaLista: number;
+  } | null>(null);
   const [semTags, setSemTags] = useState("");
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
@@ -138,17 +144,37 @@ export function NovaCampanha() {
   function aoImportarDaLeva(d: {
     importados: number;
     jaExistiam: number;
+    entraramNaLista: number;
     etiqueta: string | null;
   }) {
-    setLeva({ importados: d.importados, jaExistiam: d.jaExistiam });
+    setLeva({ importados: d.importados, jaExistiam: d.jaExistiam, entraramNaLista: d.entraramNaLista });
+    // Mesmo uma leva sem contato novo pode etiquetar quem já existia (oficial 1.153).
+    consulta.reset();
     const tag = d.etiqueta ?? etiquetaDaLeva;
     // O público passa a ser a leva; o que a pessoa já tinha digitado continua
     // valendo (a lista é a UNIÃO dos critérios, então a etiqueta só acrescenta).
     if (tag) setComAlgumaTag((atual) => acrescentarEtiqueta(atual, tag));
   }
 
+  // A prévia vale só para o pedido que a produziu (oficial 1.153, b4fe2fd8ab): mudou o
+  // público ou a mensagem, a contagem antiga some em vez de enganar.
+  const pedidoDaPrevia = useMemo(
+    () => ({
+      audience_filter: filtro,
+      message_body: texto,
+      ...(exigeTemplate ? { message_mode: "template" as const, template_slot_map: slotMap } : {}),
+    }),
+    [filtro, texto, exigeTemplate, slotMap],
+  );
+  const previa =
+    consulta.variables && consulta.variables !== pedidoDaPrevia
+      ? { isPending: false, data: undefined, reset: consulta.reset }
+      : consulta;
+
   async function salvar() {
-    const criada = await criar.mutateAsync({
+    let criada: Awaited<ReturnType<typeof criar.mutateAsync>>;
+    try {
+      criada = await criar.mutateAsync({
       name: nome.trim(),
       channel_session_id: canal,
       ...payloadDaMensagem(mensagem, exigeTemplate),
@@ -165,6 +191,11 @@ export function NovaCampanha() {
       stage_id: etapa || null,
       agent_id: agente || null,
     });
+    } catch {
+      // A recusa já aparece na tela pelo onError do hook; aqui ela só não escapa
+      // como rejeição não tratada (oficial 1.153, #6378).
+      return;
+    }
     router.push(`/app/campaigns/${criada.id}`);
   }
 
@@ -327,7 +358,7 @@ export function NovaCampanha() {
           </div>
           {leva && (
             <p className="text-sm" data-testid="resumo-da-planilha">
-              <strong>{leva.importados}</strong>{" "}
+              <strong>{leva.entraramNaLista}</strong>{" "}
               {t("contatos desta planilha entraram nesta lista")}
               {leva.jaExistiam > 0
                 ? ` · ${leva.jaExistiam} ${t("já existiam no CRM e não entraram por esta lista")}`
@@ -417,13 +448,7 @@ export function NovaCampanha() {
             type="button"
             variant="outline"
             disabled={!temCriterio || previa.isPending}
-            onClick={() =>
-              previa.mutate({
-                audience_filter: filtro,
-                message_body: texto,
-                ...(exigeTemplate ? { message_mode: "template" as const, template_slot_map: slotMap } : {}),
-              })
-            }
+            onClick={() => consulta.mutate(pedidoDaPrevia)}
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>
