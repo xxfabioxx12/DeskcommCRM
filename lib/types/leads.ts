@@ -43,6 +43,15 @@ export interface Lead {
   description: string | null;
   status: LeadStatus;
   lost_reason: string | null;
+  /**
+   * #4191 — a classificação HUMANA do negócio como não comercial. `nao_comercial_em`
+   * é a coluna que DECIDE (nula = comercial, o estado de sempre); `motivo` e `por`
+   * são o lastro de por quê e quem. Opcionais porque nem toda leitura pede as
+   * três — a ficha do negócio pede, e o quadro as entrega no contrato.
+   */
+  nao_comercial_em?: string | null;
+  nao_comercial_motivo?: string | null;
+  nao_comercial_por?: string | null;
   position_in_stage: number;
   /**
    * O VALOR ÚNICO do contrato — setup, implantação, matrícula (fatia 1 da
@@ -50,6 +59,11 @@ export interface Lead {
    * este campo fica idêntico ao que era antes da recorrência existir.
    */
   value_cents: number | null;
+  /**
+   * 9450: `true` quando há ao menos uma venda registrada e `value_cents` é
+   * mantido pelo gatilho como a soma das vendas na moeda do negócio.
+   */
+  valor_pelas_vendas?: boolean;
   /**
    * A MENSALIDADE (fatia 1 da #3602), separada do valor único de propósito.
    * Somar os dois num número só é o defeito que a issue descreve: ninguém
@@ -107,6 +121,12 @@ export interface Lead {
     preview: string | null;
     last_message_at: string | null;
     unread: number;
+    /**
+     * O número por onde a conversa entrou (#5469) — a fonte da cor do rótulo no
+     * card do funil. Opcional porque resposta antiga em cache não o traz: sem
+     * ele o card simplesmente não mostra o rótulo, como antes.
+     */
+    channel_session_id?: string | null;
   } | null;
   score?: {
     probability: number;

@@ -127,7 +127,7 @@ describe("GET /api/v1/ai/cases — abas do fork", () => {
   function admin() {
     const inCalls: Array<[string, unknown]> = [];
     const chain = {
-      select: () => chain, eq: () => chain, order: () => chain,
+      select: () => chain, eq: () => chain, order: () => chain, limit: () => chain,
       in: (col: string, val: unknown) => { inCalls.push([col, val]); return chain; },
       then: (f: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null, count: 0 }).then(f),
     };
@@ -136,7 +136,7 @@ describe("GET /api/v1/ai/cases — abas do fork", () => {
   }
   function sessao() {
     const c: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "order", "limit"]) c[m] = () => c;
+    for (const m of ["select", "eq", "in", "order", "limit", "range"]) c[m] = () => c;
     c.then = (f: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: CONV_ID, conversation_id: CONV_ID }], error: null }).then(f);
     vi.mocked(createClient).mockResolvedValue({ from: () => c } as unknown as Awaited<ReturnType<typeof createClient>>);
   }

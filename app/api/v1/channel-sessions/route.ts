@@ -19,7 +19,7 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi, requireRole } from "@/lib/auth/require-role";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { extractBearer } from "@/lib/mcp/auth";
-import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
+import { ARCHIVED_AT, isColumnMissing, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import { createChannelSchema } from "@/lib/schemas/channels";
 import { createClient } from "@/lib/supabase/server";
@@ -30,8 +30,11 @@ import { bloqueadosDaTela, ehAdminDaInstalacao, nomeDoNumeroNovoDoAtendente, num
 
 export const dynamic = "force-dynamic";
 
+/** Colunas que a lista de números entrega. `label_color` é acréscimo da #5469. */
 export const CHANNEL_COLUMNS =
   "id, provider, waha_session_name, display_name, phone_number, status, status_reason, last_health_check_at, last_status_change_at, daily_message_limit, is_warmup_complete, created_at, metadata";
+
+export const CHANNEL_COLUMNS_COM_COR = `${CHANNEL_COLUMNS}, label_color`;
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -71,15 +74,25 @@ async function listarCanais(
   // Cópia NODZ: só a sessão tem recorte do setor; o token é da organização inteira.
   usuarioDaSessao?: string,
 ): Promise<Response> {
-  const base = () =>
+  // Os `select` são LITERAIS (e não uma coluna por parâmetro): o Supabase infere
+  // o tipo da linha do texto, e uma string variável cai em `GenericStringError`.
+  // O filtro de mensagem e arquivado é o mesmo nos dois; o que muda é a coluna
+  // da cor, que só existe depois da migration 9665.
+  const consultaComCor = () =>
     db
       .from("channel_sessions")
-      .select(CHANNEL_COLUMNS)
+      .select(CHANNEL_COLUMNS_COM_COR)
       .eq("organization_id", organizationId)
       // Só canal de MENSAGEM. A linha de chamada de voz (spec 18) mora na mesma
       // tabela, tem card próprio em Conexões e não tem `waha_session_name` nem
       // telefone: entrando aqui, ela vira um número a mais no seletor do inbox e
       // na barra lateral — sem nome, sem estado vigiado e sem para onde mandar.
+      .in("provider", [...PROVIDERS_DE_MENSAGEM]);
+  const consultaSemCor = () =>
+    db
+      .from("channel_sessions")
+      .select(CHANNEL_COLUMNS)
+      .eq("organization_id", organizationId)
       .in("provider", [...PROVIDERS_DE_MENSAGEM]);
   // Canais arquivados sobrevivem só como âncora das FKs RESTRICT
   // (conversations/messages). Para o usuário eles foram excluídos.
@@ -89,23 +102,38 @@ async function listarCanais(
   // devolveria 42703 → 500 → "Nenhum número conectado ainda", convidando o
   // operador a parear de novo um número que já está no ar. Sem a coluna, nada
   // está arquivado, e a lista sem o filtro é a lista certa (ver lib/channels/archived).
-  const { data, error, schemaOutdated } = await queryTolerantToMissingArchived(
-    () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
-    () => base().order("created_at", { ascending: true }),
+  const comCor = await queryTolerantToMissingArchived(
+    () => consultaComCor().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
+    () => consultaComCor().order("created_at", { ascending: true }),
   );
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  // `label_color` chegou depois do código (migration 9665) e segue a mesma
+  // ordem de deploy. Num banco sem ela, o `select` inteiro volta 42703 — e a
+  // lista de números some de TODAS as telas, não só do rótulo. A segunda
+  // tentativa é a lista de antes: sem a cor, o rótulo fica com a derivada do id.
+  const semAColunaDaCor = isColumnMissing(comCor.error, "label_color");
+  const resultado = semAColunaDaCor
+    ? await queryTolerantToMissingArchived(
+        () => consultaSemCor().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
+        () => consultaSemCor().order("created_at", { ascending: true }),
+      )
+    : comCor;
+  if (resultado.error) return fail("internal_error", resultado.error.message, 500, { requestId });
 
+  // O front lê JSON: o que importa daqui para baixo é o `metadata`, e as duas
+  // ramificações (com e sem a coluna) não têm o mesmo tipo de linha.
+  const linhas = (resultado.data ?? []) as Array<Record<string, unknown> & { id: string; metadata?: unknown }>;
+  const schemaOutdated = resultado.schemaOutdated || semAColunaDaCor;
   // Cópia NODZ: o atendente só enxerga os números do setor dele. O número de conversa
   // de que ele é dono vem marcado: dá rótulo e aviso de queda, mas não entra no menu.
   const bloqueados = usuarioDaSessao ? await bloqueadosDaTela(organizationId, usuarioDaSessao) : [];
   const donoDe = usuarioDaSessao
     ? await numerosDasConversasDe(organizationId, usuarioDaSessao, bloqueados)
     : new Set<string>();
-  const doSetor = ((data ?? []) as Array<{ id: string }>)
+  const doSetor = linhas
     .filter((c) => !bloqueados.includes(c.id) || donoDe.has(c.id))
     .map((c) => (bloqueados.includes(c.id) ? { ...c, fora_do_setor: true } : c));
 
-  return ok((doSetor as NonNullable<typeof data>).map(semConfiguracaoInterna), {
+  return ok(doSetor.map(semConfiguracaoInterna), {
     requestId,
     ...(schemaOutdated ? { meta: { schema_outdated: true } } : {}),
   });

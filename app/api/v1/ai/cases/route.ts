@@ -112,12 +112,15 @@ export async function GET(req: NextRequest): Promise<Response> {
     // Token: admin é org-wide por desenho (o mesmo que a RLS devolveria), então
     // o recorte é "todas" (ou só os números pedidos); a organização continua
     // filtrada em toda consulta. Sessão: RLS + recorte do setor do atendente.
+    const estado = ESTADO_DO_STATUS[parsed.data.status];
+    const universo = estado === "fechados" ? "fechados" : "abertos";
     const visiveisPara: ConversasVisiveis =
       authz.via === "token"
         ? canais
-          ? await conversasVisiveisDosCasos(authz.supabase, org.orgId, { canais })
+          ? await conversasVisiveisDosCasos(authz.supabase, org.orgId, { canais, estado: universo })
           : "todas"
         : await conversasVisiveisDosCasos(authz.supabase, org.orgId, {
+            estado: universo,
             filtroDoSetor: await filtroDoSetorPara(org.orgId, authz.actor.id),
             canais,
           });

@@ -17,7 +17,8 @@ export interface CampanhaDaLista {
   id: string;
   name: string;
   status: StatusDaCampanha;
-  channel_session_id: string;
+  /** Nulo em campanha de e-mail (baseline: `campaigns_numero_ou_email_check`). */
+  channel_session_id: string | null;
   snapshot_total: number;
   snapshot_eligible: number;
   snapshot_excluded: number;
@@ -30,6 +31,8 @@ export interface CampanhaDaLista {
 }
 
 export interface CampanhaDetalhada extends CampanhaDaLista {
+  email_subject?: string | null;
+  modo_de_teste?: { vao_falhar: number } | null;
   /** Números EXTRAS do rodízio (migration 0377). O principal é channel_session_id. */
   channel_session_ids?: string[];
   /** Destino do card e quem atende (migration 0378). `null` = a regra do número. */

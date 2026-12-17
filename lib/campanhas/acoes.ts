@@ -45,6 +45,9 @@ export interface CampanhaCarregada {
   name: string;
   status: StatusDaCampanha;
   channel_session_id: string;
+  pipeline_id?: string | null;
+  stage_id?: string | null;
+  midia_storage_path?: string | null;
   message_body: string | null;
   base_legal: string;
   lia_ref: string | null;
@@ -86,6 +89,7 @@ export type Desfecho<T = unknown> = ({ ok: true } & T) | Recusa;
 const COLUNAS =
   "id, organization_id, name, status, channel_session_id, message_body, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, scheduled_at, description, " +
+  "pipeline_id, stage_id, agent_id, midia_storage_path, " +
   "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, template_name, template_language, template_contract_hash, template_slot_map, failure_code, " +
   "duplicated_from_campaign_id";
@@ -133,7 +137,7 @@ function faltaParaEnviar(c: CampanhaCarregada): Recusa | null {
     return {
       ok: false,
       codigo: "campanha_conteudo_invalido",
-      mensagem: "Escreva a mensagem antes de preparar a campanha.",
+      mensagem: "Escreva a mensagem ou anexe uma imagem, vídeo ou PDF antes de preparar a campanha.",
       status: 422,
     };
   }

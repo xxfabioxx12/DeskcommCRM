@@ -878,8 +878,8 @@ describe("a plataforma recusou todos", () => {
 // ─── Achado 7: cancelar diz a verdade ────────────────────────────────────────
 
 describe("cancelar a campanha por broadcast", () => {
-  const carregada = (over: Partial<CampanhaCarregada> = {}) =>
-    ({ id: "c1", organization_id: ORG, channel_session_id: "s1", status: "running", provider_broadcast_id: "b1", ...over }) as CampanhaCarregada;
+  const carregada = (over: Partial<CampanhaCarregada & { provider_broadcast_id: string | null }> = {}) =>
+    ({ id: "c1", organization_id: ORG, channel_session_id: "s1", status: "running", provider_broadcast_id: "b1", ...over }) as CampanhaCarregada & { provider_broadcast_id: string | null };
 
   it("o provedor recusa: a campanha diz isso, e quem estava em voo fecha", async () => {
     const t = mundoCom(null, tres().map((d) => ({ ...d, status: "sending" })), campanhaLinha({ status: "cancelled", provider_broadcast_id: "b1" }));

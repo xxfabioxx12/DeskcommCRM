@@ -27,6 +27,7 @@ vi.mock("@/lib/webhooks/url-publica", () => ({
   basePublicaDoWebhookMeta: () => "https://crm.test",
 }));
 vi.mock("@/lib/channels/meta/app", () => ({
+  embeddedSignupDaInstalacao: async () => null,
   appDaMeta: async () => ({ verifyToken: null, appSecret: null }),
   appDaMetaDoAmbiente: () => ({ verifyToken: null, appSecret: null }),
 }));

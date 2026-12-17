@@ -14,6 +14,8 @@
  * É a pergunta que o operador faz primeiro quando 500 viram 80. Sem o motivo ao
  * lado do número, ele conclui que o sistema comeu a lista.
  */
+import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
+import { oQueSegura } from "@/lib/campanhas/o-que-segura";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -31,6 +33,7 @@ import {
   useMetricasDaCampanha,
   type AcaoDeCampanha,
   type CampanhaDetalhada,
+  type Metricas,
 } from "@/hooks/campanhas/useCampanhas";
 import { useAgentesPublicados, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
@@ -53,6 +56,12 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const acao = useAcaoDeCampanha(id);
   const [confirmando, setConfirmando] = useState<AcaoDeCampanha | null>(null);
   const [testando, setTestando] = useState(false);
+  // O número que a campanha usa, pelo nome que a pessoa reconhece na Central de
+  // Conexões: a frase do modo de teste precisa apontar para AQUELE número, não
+  // para "um número qualquer" (issue #5386). Hook ANTES dos retornos de
+  // carregamento: chamado depois deles, a ordem dos hooks muda entre a primeira
+  // pintura e a campanha carregada, e o React derruba a tela.
+  const canais = useChannelSessions();
 
   if (campanha.isLoading) {
     return (
@@ -78,6 +87,13 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const c = campanha.data;
   const m = metricas.data;
   const linhas = destinatarios.data?.pages.flatMap((p) => p.data) ?? [];
+  // Campanha de e-mail não tem número (`channel_session_id` nulo, baseline
+  // `campaigns_numero_ou_email_check`): o nome só existe quando há número, e o
+  // `.slice` no nulo derrubava o detalhe de toda campanha de e-mail.
+  const canalDaCampanha = (canais.data ?? []).find((x) => x.id === c.channel_session_id);
+  const nomeDoNumero = canalDaCampanha
+    ? channelLabel(canalDaCampanha, t)
+    : (c.channel_session_id?.slice(0, 8) ?? "");
 
   // As ações que cabem NO ESTADO — a mesma tabela da máquina de estados do
   // servidor, que é quem recusa de verdade. Aqui é só para não oferecer o
@@ -152,6 +168,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         </div>
       </header>
 
+      {/* O aviso do modo de teste fica ao lado dos botões, não depois do clique:
+          quem vai apertar "Iniciar envio" precisa saber ANTES que a fila inteira
+          vai falhar por causa do número (#5386, saída 2). */}
+      {c.modo_de_teste && <AvisoDeModoDeTeste numero={nomeDoNumero} vaoFalhar={c.modo_de_teste.vao_falhar} />}
+
       {confirmando && (
         <Card className="space-y-3 border-warning-fg p-4">
           <p className="text-sm">
@@ -178,6 +199,8 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       {testando && (
         <TesteDaCampanha
+          numero={nomeDoNumero}
+          vaoFalhar={c.modo_de_teste?.vao_falhar ?? 0}
           onCancelar={() => setTestando(false)}
           onEnviar={(contactId) => {
             acao.mutate({ acao: "testar", corpo: { contact_id: contactId } });
@@ -189,10 +212,19 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       <div className="grid gap-4 sm:grid-cols-4">
         <Numero titulo={t("Na lista")} valor={c.snapshot_eligible} />
-        <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? 0} />
-        <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? 0} />
-        <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? 0} />
+        <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? null} />
+        <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? null} />
+        <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? null} />
       </div>
+
+      {metricas.isError && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-error-fg">
+          <p>{t("Não foi possível atualizar as métricas da campanha.")}</p>
+          <Button variant="outline" size="sm" disabled={metricas.isFetching} onClick={() => metricas.refetch()}>
+            {t("Tentar novamente")}
+          </Button>
+        </div>
+      )}
 
       {m && (
         <Card className="space-y-2 p-4">
@@ -217,6 +249,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             {m.contagem.pendentes} {t("ainda não enviadas")} · {m.contagem.falharam} {t("falharam")} ·{" "}
             {m.contagem.optOut} {t("pediram para parar")}
           </p>
+          <OQueSeguraOEnvio campanha={c} metricas={m} />
         </Card>
       )}
 
@@ -228,6 +261,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       <Card className="space-y-2 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
+        {c.email_subject && <p className="text-sm">{t("Assunto")}: {c.email_subject}</p>}
         <p className="whitespace-pre-wrap text-sm">{c.message_body}</p>
         <p className="text-xs text-muted-foreground">
           {t("Base legal")}: {c.base_legal === "consent" ? t("consentimento") : t("interesse legítimo")}
@@ -304,10 +338,16 @@ export function DetalheDaCampanha({ id }: { id: string }) {
  * contato do CRM. Número digitado à mão criaria cadastro fantasma a cada teste.
  */
 function TesteDaCampanha({
+  numero,
+  vaoFalhar,
   onCancelar,
   onEnviar,
   enviando,
 }: {
+  /** O nome do número da campanha, para o aviso do modo de teste (#5386). */
+  numero: string;
+  /** Quantos destinatários da fila vão falhar; `0` = sem aviso. */
+  vaoFalhar: number;
   onCancelar: () => void;
   onEnviar: (contactId: string) => void;
   enviando: boolean;
@@ -325,6 +365,10 @@ function TesteDaCampanha({
           "Sai pelo mesmo número e com o mesmo texto do envio real — inclusive o horário da saudação. Não entra nos números da campanha.",
         )}
       </p>
+      {/* "Enviar teste" também passa pela trava: com o número em modo de teste, o
+          teste falha do mesmo jeito — e o aviso diz quantos da fila vão falhar
+          quando a campanha começar (#5386, saída 2). */}
+      <AvisoDeModoDeTeste numero={numero} vaoFalhar={vaoFalhar} />
       <Input
         value={busca}
         onChange={(e) => setBusca(e.target.value)}
@@ -396,7 +440,8 @@ function NumerosDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
   const t = useT();
   const canais = useChannelSessions();
   const extras = campanha.channel_session_ids ?? [];
-  if (extras.length === 0) return null;
+  const principal = campanha.channel_session_id;
+  if (extras.length === 0 || principal === null) return null;
 
   const nome = (id: string) => {
     const c = (canais.data ?? []).find((x) => x.id === id);
@@ -410,11 +455,72 @@ function NumerosDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
         {t("A cada envio, a campanha usa o número com mais folga no teto do dia — e o número que a pessoa já conhece, quando ela já conversou com algum deles.")}
       </p>
       <ul className="text-sm">
-        {[campanha.channel_session_id, ...extras].map((id) => (
+        {[principal, ...extras].map((id) => (
           <li key={id}>• {nome(id)}</li>
         ))}
       </ul>
     </Card>
+  );
+}
+
+/**
+ * O QUE SEGURA O ENVIO, no card de Progresso.
+ *
+ * A pessoa da #5421 viu "Na fila" e 0% por ~5 minutos e pausou sem saber o que
+ * travava. O motivo FINO da rodada (`canal:sem_numero_livre`, `ritmo:*`, teto)
+ * mora só na memória do worker — não há coluna e esta onda não abre migration.
+ * O que a tela tem é o estado das conexões: com nenhum número `WORKING` a frase
+ * é um fato, não um palpite; com todos no ar ela aponta onde conferir o resto.
+ */
+function OQueSeguraOEnvio({
+  campanha,
+  metricas,
+}: {
+  campanha: CampanhaDetalhada;
+  metricas: Metricas;
+}) {
+  const t = useT();
+  const canais = useChannelSessions();
+  // O pool são só os ids que existem: campanha de e-mail tem
+  // `channel_session_id` NULO (#5440, `campaigns_numero_ou_email_check`) e não
+  // tem número nenhum. "Número sem id" não é número — entrando na lista, ele
+  // virava um item sem rótulo (o `.slice` abaixo estourava no nulo) e diria
+  // "nenhum número conectado" para uma campanha que não usa número.
+  const ids = [campanha.channel_session_id, ...(campanha.channel_session_ids ?? [])].filter(
+    (id): id is string => id !== null,
+  );
+  const numeros = ids.map((id) => {
+    const canal = (canais.data ?? []).find((x) => x.id === id);
+    return {
+      id,
+      rotulo: canal ? channelLabel(canal, t) : id.slice(0, 8),
+      status: canal?.status ?? null,
+    };
+  });
+  const espera = oQueSegura({
+    status: campanha.status,
+    pendentes: metricas.contagem.pendentes,
+    enviados: metricas.contagem.enviados,
+    numeros,
+  });
+  if (!espera) return null;
+
+  return (
+    <p className="text-sm text-warning-fg" data-testid="o-que-segura">
+      {espera.tipo === "sem_numero_conectado" ? (
+        <>
+          <strong>{t("Nenhum número desta campanha está conectado agora")}</strong>{" "}
+          ({espera.numeros.join(", ")}).{" "}
+          {t("Reconecte em Conexões: enquanto nenhum número estiver no ar, a fila não anda.")}
+        </>
+      ) : (
+        <>
+          {t(
+            "Os números estão conectados, então o que segura é o ritmo: janela do número (padrão 7h–22h no fuso da conexão), aquecimento ou teto diário. Confira em Conexões › Proteção de envio.",
+          )}
+        </>
+      )}
+    </p>
   );
 }
 
@@ -511,11 +617,11 @@ function numero(valor: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function Numero({ titulo, valor }: { titulo: string; valor: number }) {
+function Numero({ titulo, valor }: { titulo: string; valor: number | null }) {
   return (
     <Card className="p-4">
       <p className="text-sm text-muted-foreground">{titulo}</p>
-      <p className="text-2xl font-semibold">{valor}</p>
+      <p className="text-2xl font-semibold">{valor ?? "—"}</p>
     </Card>
   );
 }

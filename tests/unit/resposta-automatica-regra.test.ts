@@ -65,6 +65,7 @@ describe("canalRespondeSozinho — leitura tolerante", () => {
 
 describe("gate da IA", () => {
   const base = {
+    metadataDaConversa: null,
     orgStatus: "active",
     aiGate: null,
     forceHuman: false,

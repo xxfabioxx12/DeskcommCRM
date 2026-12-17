@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import type { ChannelDeletionImpact } from "@/app/api/v1/channel-sessions/[id]/route";
 import type { ResultadoDoLoteDePausa } from "@/app/api/v1/channel-sessions/disabled/route";
 import { copyToClipboard } from "@/lib/clipboard";
+import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { randomId } from "@/lib/random-id";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -31,6 +32,9 @@ import { PairingOptions } from "./PairingOptions";
 import { ChannelAcervo } from "./ChannelAcervo";
 import { ChannelHistorico } from "./ChannelHistorico";
 import { ChannelAiAccess } from "./ChannelAiAccess";
+import { ChannelAparelhoIgnorado } from "./ChannelAparelhoIgnorado";
+import { NegocioDaConversa } from "./NegocioDaConversa";
+import { FunilDeEntradaDoCartao } from "./FunilDeEntradaDoNumero";
 import { ParaIntegrar } from "./ParaIntegrar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -62,7 +66,6 @@ import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { useT } from "@/hooks/i18n/useT";
 import { AgendaDePausa } from "@/components/connections/AgendaDePausa";
 import { RenomearConexao } from "./RenomearConexao";
-import { FunilDeEntradaDoNumero } from "./FunilDeEntradaDoNumero";
 import { DefeitoDoNumero, numeroComDefeito } from "./DefeitoDoNumero";
 
 type Variant = "success" | "warning" | "error" | "neutral";
@@ -84,6 +87,24 @@ function statusInfo(
 
 function errMsg(err: unknown, fallback: string, t: (texto: string) => string): string {
   return err instanceof ApiError && err.message ? t(err.message) : t(fallback);
+}
+
+/**
+ * O WAHA respondeu, mas o CRM não gravou o estado da conexão: a rota devolve
+ * `connection_sync_failed` com o texto próprio pedindo o ID. O apresentador
+ * padrão põe esse ID na segunda linha do toast; os demais erros mantêm a
+ * mensagem/fallback que cada entrada já usava.
+ */
+function mostrarErroDeConexao(
+  err: unknown,
+  fallback: string,
+  t: (texto: string) => string,
+): void {
+  if (err instanceof ApiError && err.code === "connection_sync_failed") {
+    showApiError(err);
+    return;
+  }
+  toast.error(errMsg(err, fallback, t));
 }
 
 /**
@@ -343,7 +364,7 @@ export function ConnectionsClient({
         invalidate();
         setQr({ sessionId: c.id, title: `${t("Reconectar")} ${channelLabel(c, t)}` });
       } catch (err) {
-        toast.error(errMsg(err, "Não foi possível reconectar.", t));
+        mostrarErroDeConexao(err, "Não foi possível reconectar.", t);
       } finally {
         setBusyId(null);
       }
@@ -383,7 +404,7 @@ export function ConnectionsClient({
         await forcePair(c.id);
         setQr({ sessionId: c.id, title: t("Gerar novo QR") });
       } catch (err) {
-        toast.error(errMsg(err, "Não foi possível gerar um novo QR.", t));
+        mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
       } finally {
         setBusyId(null);
       }
@@ -653,6 +674,17 @@ export function ConnectionsClient({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <Phone size={16} className="text-muted-foreground" aria-hidden />
+                      {c.label_color && (
+                        // A cor ESCOLHIDA (#5469) à vista também na lista de
+                        // Conexões: o mesmo tom que o rótulo da Inbox usa. O
+                        // nome ao lado continua sendo a informação.
+                        <span
+                          aria-hidden
+                          data-cor-do-canal={c.label_color}
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: c.label_color }}
+                        />
+                      )}
                       <span className="truncate text-sm font-medium">{channelLabel(c, t)}</span>
                       {ehCanalOficial(c) && (
                         <Badge variant="default" className="shrink-0">
@@ -693,7 +725,9 @@ export function ConnectionsClient({
                     : t("Ainda não verificado")}
                 </p>
                 {!soReligar && <ChannelAiAccess channelId={c.id} />}
-                {!soReligar && <FunilDeEntradaDoNumero channelId={c.id} />}
+                {!soReligar && <ChannelAparelhoIgnorado channelId={c.id} />}
+                {!soReligar && <NegocioDaConversa channelId={c.id} />}
+                {!soReligar && <FunilDeEntradaDoCartao channelId={c.id} />}
                 {!soReligar && dependeDoTransporte(c) && <ChannelAcervo channelId={c.id} />}
                 {!soReligar && dependeDoTransporte(c) && <ChannelHistorico channelId={c.id} />}
                 <p hidden={soReligar} className="text-xs text-muted-foreground">{t(!policy ? "Consulte os responsáveis em Atendimento." : policy.mode === "legacy_unconfigured" ? "Usa todos os atendentes elegíveis da organização." : policy.mode === "restricted_empty" ? "Ninguém configurado — as conversas ficarão na fila." : "Somente as pessoas selecionadas recebem este número.")}</p>
@@ -702,6 +736,7 @@ export function ConnectionsClient({
                     <RenomearConexao
                       channelId={c.id}
                       currentName={c.display_name}
+                      currentColor={c.label_color ?? null}
                       onSaved={() => qc.invalidateQueries({ queryKey: ["channel-sessions"] })}
                     />
                   )}
@@ -1134,7 +1169,7 @@ function QrDialog({
                     await onForcePair(sessionId);
                     setStatus("STARTING");
                   } catch (err) {
-                    toast.error(errMsg(err, "Não foi possível gerar um novo QR.", t));
+                    mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
                   } finally {
                     setPairing(false);
                   }

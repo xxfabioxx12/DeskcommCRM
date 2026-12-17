@@ -22,6 +22,8 @@ import {
   conteudoMesclado,
   type ConferenciaDoConteudo,
 } from "@/lib/campanhas/conferir-template";
+import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
+import { TETO_DE_LEGENDA_DA_CAMPANHA } from "@/lib/campanhas/midia";
 import { ehEditavel, ehTerminal } from "@/lib/campanhas/maquina-de-estados";
 import { gravarPool, lerPoolExtra } from "@/lib/campanhas/pool-de-numeros";
 import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
@@ -33,11 +35,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
 
 const COLUNAS =
-  "id, name, description, status, channel_session_id, message_body, base_legal, lia_ref, " +
+  "id, name, description, status, channel_session_id, message_body, email_subject, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, snapshot_total, snapshot_eligible, " +
   "snapshot_excluded, scheduled_at, prepared_at, started_at, paused_at, completed_at, " +
   "cancelled_at, failure_code, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by, " +
+  "provider_template_name, provider_template_language, provider_template_variables, " +
   "message_mode, template_name, template_language, template_contract_hash, template_slot_map";
 
 export async function GET(
@@ -70,7 +73,20 @@ export async function GET(
   // O pool vem junto: a tela precisa dele para mostrar por quantos números a
   // campanha fala, e uma segunda chamada para isso seria round-trip à toa.
   const extras = await lerPoolExtra(createAdminClient(), org.orgId, id);
-  return ok({ ...(data as object), channel_session_ids: extras }, { requestId });
+  // O aviso ANTES de "Iniciar envio" (#5386, saída 2): com o número em modo de
+  // teste, a lista quase inteira falha. Só é calculado onde as ações existem
+  // ("ready" tem Iniciar e Enviar teste) — a contagem lê a fila, e não vale
+  // pagá-la numa campanha concluída que ninguém vai iniciar.
+  const status = (data as { status?: string }).status;
+  const modoDeTeste =
+    status === "ready"
+      ? await avisoDoModoDeTesteDoCanal(createAdminClient(), {
+          organizationId: org.orgId,
+          channelSessionId: (data as { channel_session_id?: string | null }).channel_session_id ?? null,
+          campaignId: id,
+        })
+      : null;
+  return ok({ ...(data as object), channel_session_ids: extras, modo_de_teste: modoDeTeste }, { requestId });
 }
 
 export async function PATCH(
@@ -114,6 +130,19 @@ export async function PATCH(
     return fail(carregada.codigo, t(carregada.mensagem), carregada.status, { requestId });
   }
   const campanha = carregada.campanha;
+  if (campanha.midia_storage_path && entrada.message_body && entrada.message_body.length > TETO_DE_LEGENDA_DA_CAMPANHA) {
+    return fail("campanha_midia_invalida", t("Com imagem, vídeo ou PDF o texto vira legenda e cabe em 1024 caracteres."), 422, { requestId });
+  }
+
+  // Um PATCH apenas de texto pode ter vindo de uma tela que ainda não viu a
+  // troca para template. Edição explícita dos campos do modelo usa a regra NODZ.
+  if (campanha.message_mode === "template" && entrada.message_body != null &&
+      ["message_mode", "channel_session_id", "template_slot_map", "template_name",
+       "template_language", "template_contract_hash"].every((campo) => !(campo in entrada))) {
+    return fail("campanha_modo_do_canal",
+      t("Esta campanha passou a usar modelo aprovado. Recarregue a tela para editar o modelo."),
+      422, { requestId });
+  }
 
   // ═══ Duas classes de campo, duas permissões ═══
   //
@@ -155,6 +184,8 @@ export async function PATCH(
     );
   }
 
+
+
   const baseLegal = entrada.base_legal ?? campanha.base_legal;
   const liaRef = entrada.lia_ref === undefined ? campanha.lia_ref : entrada.lia_ref;
   if (baseLegal === "legitimate_interest" && (liaRef ?? "").trim() === "") {
@@ -164,6 +195,33 @@ export async function PATCH(
       422,
       { requestId },
     );
+  }
+
+  // Funil e etapa são um par: uma etapa do funil antigo não pode ser gravada num
+  // funil novo (o card de resposta nasceria com um destino impossível).
+  if (entrada.pipeline_id !== undefined || entrada.stage_id !== undefined) {
+    const pipelineAlvo = entrada.pipeline_id !== undefined ? entrada.pipeline_id : campanha.pipeline_id ?? null;
+    const etapaAlvo = entrada.stage_id !== undefined ? entrada.stage_id : campanha.stage_id ?? null;
+    if (etapaAlvo !== null && pipelineAlvo === null) {
+      return fail("campanha_estado_invalido", t("Escolha o funil antes da etapa."), 422, { requestId });
+    }
+    if (etapaAlvo !== null && pipelineAlvo !== null) {
+      const { data: etapa } = await supabase
+        .from("crm_stages")
+        .select("id")
+        .eq("organization_id", org.orgId)
+        .eq("id", etapaAlvo)
+        .eq("pipeline_id", pipelineAlvo)
+        .maybeSingle();
+      if (!etapa) {
+        return fail(
+          "campanha_estado_invalido",
+          t("A etapa escolhida não pertence ao funil atual da campanha. Recarregue a tela."),
+          409,
+          { requestId },
+        );
+      }
+    }
   }
 
   const mudanca: Record<string, unknown> = { updated_by: autor };
