@@ -44,6 +44,11 @@ function campanhaBase(overrides: Partial<CampanhaCarregada> = {}): CampanhaCarre
     stage_id: STAGE,
     agent_id: AGENT,
     message_mode: "text",
+    template_name: null,
+    template_language: null,
+    template_contract_hash: null,
+    template_slot_map: null,
+    failure_code: null,
     ...overrides,
   };
 }

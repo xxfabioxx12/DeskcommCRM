@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -84,14 +85,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", "unknown webhook token", 404, { requestId });
   }
 
-  // O cabeçalho poupa a leitura; o tamanho LIDO é a régua (transferência em pedaços não declara).
-  if (Number(req.headers.get("content-length") ?? 0) > LIMITE_DO_CORPO) {
-    return fail("payload_too_large", "payload too large", 413, { requestId });
-  }
-  const corpo = await req.text();
-  if (Buffer.byteLength(corpo, "utf8") > LIMITE_DO_CORPO) {
-    return fail("payload_too_large", "payload too large", 413, { requestId });
-  }
+  // Lê contando bytes: nem envio em partes (sem content-length) passa do teto na memória.
+  const lido = await lerCorpoComTeto(req, LIMITE_DO_CORPO, { requestId, acimaDoTeto: "payload too large" });
+  if (!lido.ok) return lido.response;
+  const corpo = await lido.corpo.text();
 
   const conexao: ConexaoDeVenda = {
     id: fonte.id as string,
