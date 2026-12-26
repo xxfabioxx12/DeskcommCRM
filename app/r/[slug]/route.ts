@@ -1,0 +1,44 @@
+// GET /r/<slug> — link curto com rodízio de números (fork NODZ, migration 9019).
+// Mesma régua da rota /api/v1/rastreio/[id]: todo caminho ruim é página neutra,
+// nunca erro cru, e a organização vem da linha gravada, não da URL.
+import { type NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { comIdDaRequisicao } from "@/lib/api/wrappers";
+import { clientIp, paginaDeSaida } from "@/lib/plataformas-de-anuncio/pagina-de-captura";
+import {
+  destinoDoRodizio,
+  ehRobo,
+  SLUG_DO_RODIZIO,
+} from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
+  const slug = (await ctx.params).slug.toLowerCase();
+  if (!SLUG_DO_RODIZIO.test(slug)) return comIdDaRequisicao(paginaDeSaida(null), req);
+  // Dois tetos por IP: acima de 30/min a pessoa ainda chega ao WhatsApp, só não
+  // conta clique nem gasta a vez de um número (rede de celular divide o IP entre
+  // muita gente); acima de 300/min é abuso e a rota recusa sem ir ao banco.
+  const ip = clientIp(req);
+  if (ip && !(await checkRateLimit(`rodizio:${slug}:${ip}`, 300, 60)).allowed)
+    return comIdDaRequisicao(
+      new NextResponse(null, {
+        status: 429,
+        headers: { "Retry-After": "60", "Cache-Control": "no-store" },
+      }),
+      req,
+    );
+  const contaClique = !ip || (await checkRateLimit(`rodizio-clique:${slug}:${ip}`, 30, 60)).allowed;
+  const destino = await destinoDoRodizio(
+    createAdminClient(),
+    slug,
+    new URL(req.url).searchParams,
+    !contaClique || ehRobo(req.headers.get("user-agent")),
+    req.headers,
+  );
+  const response = comIdDaRequisicao(paginaDeSaida(destino), req);
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  return response;
+}
