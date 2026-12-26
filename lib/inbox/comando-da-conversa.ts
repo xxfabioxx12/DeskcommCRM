@@ -548,7 +548,10 @@ export function comandosDaFila(automaticoDaOrg?: boolean): ComandoDoBanco[] {
 export function ehAFila(f: {
   comando?: readonly string[] | null;
   assigned_to?: string | null;
+  resposta?: string | null;
 }): boolean {
+  // O Inbox simples pede os mesmos donos, mas numa lista por conversa recente.
+  if (f.resposta) return false;
   return f.comando?.includes("aguardando") ?? f.assigned_to === "unassigned";
 }
 

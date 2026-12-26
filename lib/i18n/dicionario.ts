@@ -62,6 +62,19 @@ import { TEXTOS_RECADOS } from "./recados";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Inbox simples": { es: "Inbox simple" },
+  "Mostra uma lista só, separada por dia, com bolinha em quem espera resposta e dois seletores no lugar das abas. Vale para toda a equipe desta organização.": { es: "Muestra una sola lista, separada por día, con un punto en quien espera respuesta y dos selectores en lugar de las pestañas. Vale para todo el equipo de esta organización." },
+  "Salvar Inbox simples": { es: "Guardar Inbox simple" },
+  "Inbox simples salvo.": { es: "Inbox simple guardado." },
+  "Não foi possível salvar o Inbox simples.": { es: "No se pudo guardar el Inbox simple." },
+  "De quem": { es: "De quién" },
+  "Respondida": { es: "Respondida" },
+  "Espera resposta": { es: "Espera respuesta" },
+  "tudo respondido": { es: "todo respondido" },
+  "Dias anteriores": { es: "Días anteriores" },
+  "Ambos": { es: "Ambos" },
+  "Atrasados": { es: "Atrasados" },
+  "Não respondidos": { es: "No respondidos" },
   "Visual do chat da barbearia": { es: "Diseño del chat de la barbería" },
   "Aplica o visual da barbearia às conversas desta organização. Mantém as mesmas abas, mensagens, responsáveis e ações de atendimento.": { es: "Aplica el diseño de la barbería a las conversaciones de esta organización. Mantiene las mismas pestañas, mensajes, responsables y acciones de atención." },
   "Habilitar nesta organização": { es: "Habilitar en esta organización" },

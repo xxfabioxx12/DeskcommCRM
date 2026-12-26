@@ -20,6 +20,7 @@ import { ConversationListItem } from "./ConversationListItem";
 import { EmptyInbox } from "@/components/empty";
 import { EmptyPorFiltro } from "./EmptyPorFiltro";
 import { filtrosAuxiliaresAtivos } from "@/lib/inbox/filtros-ativos";
+import { secaoDaLista, situacaoDaLinha, type SecaoDaLista } from "@/lib/inbox/inbox-simples";
 import { textoDaFalhaDaLista } from "@/lib/inbox/falha-da-lista";
 import type {
   ConversationsFilters,
@@ -32,6 +33,55 @@ import type {
  * se sobreporiam.
  */
 const CABECALHO_DO_BLOCO = "px-4 pb-1 pt-3 text-xs font-medium text-text-muted";
+
+const TITULO_DA_SECAO: Record<SecaoDaLista, string> = {
+  Hoje: "Hoje",
+  Ontem: "Ontem",
+  "Dias anteriores": "Dias anteriores",
+};
+
+/**
+ * O título da seção no Inbox simples, com quantas ali esperam resposta.
+ *
+ * O número só aparece com a seção INTEIRA carregada (já há outra seção abaixo,
+ * ou a lista acabou): contagem que cresce ao "Carregar mais" foi o que fez o
+ * redesenho anterior ser recusado.
+ */
+function CabecalhoDaSecao({
+  secao,
+  conversas,
+  agora,
+  temMais,
+  contar,
+}: {
+  secao: SecaoDaLista;
+  conversas: ConversationWithContact[];
+  agora: Date;
+  temMais: boolean;
+  contar: boolean;
+}) {
+  const t = useT();
+  const ultima = conversas[conversas.length - 1];
+  const completa = !temMais || secaoDaLista(ultima?.last_message_at, agora) !== secao;
+  const semResposta = conversas.filter(
+    (c) =>
+      secaoDaLista(c.last_message_at, agora) === secao &&
+      situacaoDaLinha(c)?.tipo === "pendente",
+  ).length;
+  return (
+    <h3
+      data-testid={`secao-${secao}`}
+      className="sticky top-0 z-10 flex justify-between gap-2 border-b border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text"
+    >
+      {t(TITULO_DA_SECAO[secao])}
+      {contar && completa && (
+        <span className="font-medium text-text-muted">
+          {semResposta > 0 ? `${semResposta} ${t("sem resposta")}` : t("tudo respondido")}
+        </span>
+      )}
+    </h3>
+  );
+}
 
 interface ListResponse {
   data: ConversationWithContact[];
@@ -50,6 +100,8 @@ interface Props {
   contatosDaBusca?: Pick<UseInfiniteQueryResult<InfiniteData<ListResponse>, Error>,
     "data" | "fetchNextPage" | "hasNextPage" | "isFetchingNextPage" | "isPending">;
   filters: ConversationsFilters;
+  /** Inbox simples: seções Hoje/Ontem/Dias anteriores e linha com a resposta. */
+  simples?: boolean;
   /**
    * O instante da tela (#6512). Vem do layout, que começa no relógio do
    * servidor e só depois de hidratar passa ao do navegador — assim
@@ -92,6 +144,7 @@ export function ConversationList({
   listQuery: q,
   contatosDaBusca,
   filters,
+  simples = false,
   agora,
   selectedId,
   onSelect,
@@ -311,6 +364,7 @@ export function ConversationList({
     return (
       <ConversationListItem
         conversation={c}
+        simples={simples}
         agora={agora}
         ocultarPrevia={!podeAgir}
         isSelected={c.id === selectedId}
@@ -324,7 +378,7 @@ export function ConversationList({
         automaticoDaOrg={automaticoDaOrg.data}
         selecionado={selecionados?.has(c.id)}
         onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
-        onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
+        onAlternarExemplo={podeAgir && !simples && podeMarcarExemplo ? alternarExemplo : undefined}
         onMarcarLeitura={podeAgir ? onMarcarLeitura : undefined}
         onToqueLongo={podeAgir ? onToqueLongoSelecao : undefined}
         emModoSelecao={!!selecionados && selecionados.size > 0}
@@ -476,6 +530,26 @@ export function ConversationList({
           const diaDaLinha = diaDaOrdem(c);
           const anterior = mensagens[i - 1];
           const abreOutroDia = !mesmoDiaDaLista(diaDaLinha, anterior ? diaDaOrdem(anterior) : undefined);
+          if (simples) {
+            const relogio = agora ?? new Date();
+            const secao = secaoDaLista(c.last_message_at, relogio);
+            const abreSecao =
+              !anterior || secaoDaLista(anterior.last_message_at, relogio) !== secao;
+            return (
+              <Fragment key={c.id}>
+                {abreSecao && (
+                  <CabecalhoDaSecao
+                    secao={secao}
+                    conversas={mensagens}
+                    agora={relogio}
+                    temMais={Boolean(q.hasNextPage)}
+                    contar={!filters.search && filters.resposta === "todas" && !filters.status}
+                  />
+                )}
+                {linha(c, undefined)}
+              </Fragment>
+            );
+          }
           return (
             <Fragment key={c.id}>
               {abreOutroDia && (

@@ -103,6 +103,10 @@ export interface ConversationsFilters {
   exclude_finished?: boolean;
   /** Esconde SÓ as arquivadas (#5619) — ver `exclude_archived` no schema. */
   exclude_archived?: boolean;
+  /** Inbox simples: respondidas ou não. Ver `resposta` no schema da rota. */
+  resposta?: "todas" | "pendente" | "respondida";
+  /** Com `resposta: "pendente"`: só quem espera desde antes deste instante. */
+  esperando_antes_de?: string;
   assigned_to?: "me" | "unassigned" | string;
   /**
    * QUEM MANDA na conversa — o filtro que as abas Fila e Automático passaram a
@@ -185,6 +189,8 @@ async function lerPaginaDaLista(
   if (filters.ordem_fila) qs.set("ordem_fila", filters.ordem_fila);
   if (filters.exclude_finished) qs.set("exclude_finished", "true");
   if (filters.exclude_archived) qs.set("exclude_archived", "true");
+  if (filters.resposta) qs.set("resposta", filters.resposta);
+  if (filters.esperando_antes_de) qs.set("esperando_antes_de", filters.esperando_antes_de);
   if (filters.assigned_to) qs.set("assigned_to", filters.assigned_to);
   if (filters.search) qs.set("search", filters.search);
   if (filters.search && filters.busca_em) qs.set("busca_em", filters.busca_em);

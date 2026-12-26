@@ -30,6 +30,8 @@ import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
 import { EtiquetarConversasEmLote } from "./EtiquetarConversasEmLote";
+import { startOfDay } from "date-fns";
+import { filtroDoInboxSimples } from "@/lib/inbox/inbox-simples";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Composer";
@@ -305,6 +307,8 @@ function armazenamentoDoNavegador(): Storage | null {
  */
 interface InboxLayoutProps {
   visualBarbearia?: boolean;
+  /** Inbox simples (lista única com dois seletores), opt-in da organização. */
+  inboxSimples?: boolean;
   initialSelectedId?: string | null;
   /** Rascunho sugerido por integração (issue #1611) — `null` é o caso comum. */
   rascunho?: AvisoDeRascunho | null;
@@ -363,6 +367,7 @@ export function InboxLayout(props: InboxLayoutProps = {}) {
 
 function InboxNoEscopo({
   visualBarbearia = false,
+  inboxSimples = false,
   initialSelectedId = null,
   rascunho = null,
   painelRecolhidoInicial,
@@ -390,7 +395,13 @@ function InboxNoEscopo({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const tab = parseFilterParam(searchParams.get("filter"));
+  const abaDaUrl = searchParams.get("filter");
+  // No Inbox simples a entrada é "Todos", e "Fechadas" é situação, não aba.
+  const tab = !inboxSimples
+    ? parseFilterParam(abaDaUrl)
+    : abaDaUrl && abaDaUrl !== "closed"
+      ? parseFilterParam(abaDaUrl)
+      : "all";
   const idNaUrl = searchParams.get("id");
   /**
    * `?tag=` é o destino do link de cada linha do relatório Por etiqueta
@@ -411,6 +422,7 @@ function InboxNoEscopo({
     onlyUnread: false,
     onlyGroups: false,
     ...(tagNaUrl ? { tag: tagNaUrl } : {}),
+    ...(inboxSimples && abaDaUrl === "closed" ? { situacao: "fechados" as const } : {}),
   });
   // Lidos depois da hidratação: o servidor não enxerga o localStorage.
   const [orgDosFiltros, setOrgDosFiltros] = useState<string | null>(null);
@@ -585,12 +597,22 @@ function InboxNoEscopo({
     versao: 0, id: null, rascunho: null,
   });
 
+  const agoraJanela = useAgoraDaTela(agoraInicial);
+  // Texto, e não `Date`: só muda na virada do dia, e com ele a chave da lista.
+  const inicioDoDia = startOfDay(agoraJanela).toISOString();
+  const filtroDaAba = useMemo(() => {
+    const aba = filterValue.tab;
+    return inboxSimples && (aba === "all" || aba === "mine" || aba === "unassigned" || aba === "ai")
+      ? filtroDoInboxSimples(aba, filterValue.situacao ?? "ambos", inicioDoDia, automaticoDaOrg)
+      : tabToFilter(aba, automaticoDaOrg);
+  }, [inboxSimples, filterValue.tab, filterValue.situacao, inicioDoDia, automaticoDaOrg]);
+
   const filters: ConversationsFilters = useMemo(
     () => ({
-      ...tabToFilter(filterValue.tab, automaticoDaOrg),
+      ...filtroDaAba,
       // O atendente escolhido pelo gerente. A aba Minhas já traz `assigned_to=me`,
       // e esse valor da aba vence (o seletor nem aparece ali).
-      assigned_to: tabToFilter(filterValue.tab, automaticoDaOrg).assigned_to ?? filterValue.assigned_to,
+      assigned_to: filtroDaAba.assigned_to ?? filterValue.assigned_to,
       // A tela NÃO pede o que a rota recusa: o hook trata falha com
       // `showApiError`, então digitar a primeira letra de qualquer busca faria
       // piscar um erro na cara de quem digita. A regra é a MESMA que o schema
@@ -610,12 +632,13 @@ function InboxNoEscopo({
       tagMode: filterValue.tagMode,
       unread: filterValue.onlyUnread || undefined,
       is_group: filterValue.onlyGroups || undefined,
-      ...(filterValue.tab === "unassigned" ? { ordem_fila: ordemDaFila } : {}),
+      ...(filterValue.tab === "unassigned" && !inboxSimples ? { ordem_fila: ordemDaFila } : {}),
     }),
     [
       ordemDaFila,
+      inboxSimples,
+      filtroDaAba,
       filterValue.tab,
-      automaticoDaOrg,
       filterValue.assigned_to,
       filterValue.search,
       filterValue.channel_session_id,
@@ -985,7 +1008,7 @@ function InboxNoEscopo({
   // depois de hidratar passa a ler o relógio do navegador — antes,
   // `useState(() => new Date())` punha a hora do cliente no HTML hidratado e o
   // React recuperava a árvore (#418) quando a distância mudava de faixa.
-  const agoraJanela = useAgoraDaTela(agoraInicial);
+  // O relógio (`agoraJanela`) nasce lá em cima, junto dos filtros.
 
   // A janela de 24h fecha o composer, e o motivo DIZ há quanto tempo fechou.
   //
@@ -1311,6 +1334,7 @@ function InboxNoEscopo({
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
           abasIniciais={abasDaInbox}
+          simples={inboxSimples}
         />
         {podeAgirEmLote && (
           <BarraDeAcoesEmLote
@@ -1333,7 +1357,7 @@ function InboxNoEscopo({
             }
           />
         )}
-        {filterValue.tab === "unassigned" && (
+        {filterValue.tab === "unassigned" && !inboxSimples && (
           <div
             className="@container flex flex-nowrap items-center gap-1 border-b border-border px-3 py-px text-xs"
             role="group"
@@ -1387,6 +1411,7 @@ function InboxNoEscopo({
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
+            simples={inboxSimples}
             listQuery={listQ}
             contatosDaBusca={filters.search ? contatosQ : undefined}
             filters={filters}

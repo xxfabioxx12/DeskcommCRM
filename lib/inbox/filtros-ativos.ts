@@ -20,6 +20,10 @@ import type { ConversationsFilters } from "@/hooks/inbox/useConversationsRealtim
  */
 export function filtrosAuxiliaresAtivos(filters: ConversationsFilters): string[] {
   const ativos: string[] = [];
+  if (filters.resposta === "respondida") ativos.push("Respondidos");
+  if (filters.resposta === "pendente") {
+    ativos.push(filters.esperando_antes_de ? "Atrasados" : "Não respondidos");
+  }
   if (filters.unread) ativos.push("Não lidos");
   if (filters.search) ativos.push("Busca");
   if (filters.tag) ativos.push("Etiqueta");

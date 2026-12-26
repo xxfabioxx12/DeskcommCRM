@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
-import { formatDistanceToNowStrict } from "date-fns";
+import { formatDistanceStrict, formatDistanceToNowStrict } from "date-fns";
 import { useT } from "@/hooks/i18n/useT";
 import { Check, Robot, Sparkle } from "@/lib/ui/icons";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
@@ -22,6 +22,7 @@ import {
   ROTULO_DO_COMANDO,
   STATUS_ENCERRADOS,
 } from "@/lib/inbox/comando-da-conversa";
+import { quandoFoi, situacaoDaLinha } from "@/lib/inbox/inbox-simples";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -150,6 +151,8 @@ interface Props {
    * local (teste que renderiza a linha sozinha).
    */
   agora?: Date;
+  /** Inbox simples: linha limpa, com a situação da resposta e a bolinha. */
+  simples?: boolean;
 }
 
 /**
@@ -251,6 +254,7 @@ export function ConversationListItem({
   onToqueLongo,
   emModoSelecao = false,
   agora: agoraDaTela,
+  simples = false,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -305,6 +309,8 @@ export function ConversationListItem({
     : conversation.last_message_at;
   const time = relativeTime(horaDaOrdem, localeDaData, agora);
   const unread = conversation.unread_count_for_assignee ?? 0;
+  const situacao = simples ? situacaoDaLinha(conversation) : null;
+  const pendente = situacao?.tipo === "pendente";
 
   /**
    * TOQUE LONGO (#5589): ~450 ms com o dedo parado no cartão entra no modo
@@ -414,10 +420,11 @@ export function ConversationListItem({
     : t("Usar como exemplo para a IA");
 
   const temSelos =
-    visibleTags.length > 0 ||
-    exemploMarcado ||
-    (mostrarAtendente && comando.quem === "humano") ||
-    (mostrarCanal && rotuloCanal != null) ||
+    (!simples &&
+      (visibleTags.length > 0 ||
+        exemploMarcado ||
+        (mostrarAtendente && comando.quem === "humano") ||
+        (mostrarCanal && rotuloCanal != null))) ||
     Boolean(c?.is_blocked) ||
     Boolean(c?.is_anonymized);
 
@@ -562,15 +569,18 @@ export function ConversationListItem({
             {initials(displayName, phoneFallback)}
           </AvatarFallback>
         </Avatar>
-        <span
-          className={cn(
-            "absolute -bottom-0.5 -left-0.5 h-3 w-3 rounded-full border-2 border-background",
-            dot,
-          )}
-          role="img"
-          aria-label={rotuloDoComando}
-          title={rotuloDoComando}
-        />
+        {/* No Inbox simples só existe UMA bolinha: a de quem espera resposta. */}
+        {!simples && (
+          <span
+            className={cn(
+              "absolute -bottom-0.5 -left-0.5 h-3 w-3 rounded-full border-2 border-background",
+              dot,
+            )}
+            role="img"
+            aria-label={rotuloDoComando}
+            title={rotuloDoComando}
+          />
+        )}
         <ChannelLogo channel={canal} size={16} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-background ring-2 ring-background" />
       </div>
 
@@ -594,7 +604,9 @@ export function ConversationListItem({
             <span
               className={cn(
                 "truncate text-sm",
-                unread > 0 ? "font-semibold text-text" : "font-medium text-text",
+                (simples ? pendente : unread > 0)
+                  ? "font-semibold text-text"
+                  : "font-medium text-text",
                 c?.is_anonymized && "font-normal italic text-text-muted",
               )}
             >
@@ -655,17 +667,53 @@ export function ConversationListItem({
               unread > 0 || isSelected ? "text-text" : "text-text-muted",
             )}
           >
-            {isAi && mostrarAutomatico ? (
+            {isAi && mostrarAutomatico && !simples ? (
               <Robot size={12} weight="duotone" className="mr-1 inline align-[-2px]" aria-hidden />
             ) : null}
             {truncated}
           </p>
-          {unread > 0 && (
+          {unread > 0 && !simples && (
             <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold tabular-nums text-accent-foreground">
               {unread}
             </span>
           )}
         </div>
+
+        {situacao && (
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <span
+              data-testid={`resposta-${conversation.id}`}
+              className={cn(
+                "truncate rounded-full px-2 py-px text-xs font-medium",
+                pendente ? "bg-error-bg text-error-fg" : "bg-surface-elevated text-text-muted",
+              )}
+            >
+              {pendente && situacao.quando
+                ? `${t("Sem resposta há")} ${formatDistanceStrict(new Date(situacao.quando), agora, {
+                    locale: localeDaData,
+                    roundingMethod: "floor",
+                  })}`
+                : [
+                    situacao.tipo === "fechada"
+                      ? t("Fechada")
+                      : situacao.tipo === "enviada"
+                        ? t("Enviada")
+                        : t("Respondida"),
+                    situacao.quando && quandoFoi(situacao.quando, agora, t),
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+            </span>
+            {pendente && (
+              <span
+                role="img"
+                aria-label={t("Espera resposta")}
+                title={t("Espera resposta")}
+                className="size-2.5 shrink-0 rounded-full bg-error"
+              />
+            )}
+          </div>
+        )}
 
         {/* ─── POR QUE ESTA LINHA APARECEU (#1355) ──────────────────────────
             A busca do Inbox passou a casar o TEXTO das mensagens, e um resultado
@@ -711,7 +759,7 @@ export function ConversationListItem({
                 contato e conversa, #5212) e as que sobram viram "+N". Um
                 estado que decide se a conversa entra na base de conhecimento
                 do agente não pode ser o primeiro a ser cortado. */}
-            {exemploMarcado && (
+            {exemploMarcado && !simples && (
               <Badge
                 variant="outline"
                 data-testid="selo-exemplo-ia"
@@ -733,7 +781,7 @@ export function ConversationListItem({
                 texto: com o `py-0.5` do Badge sobravam 10 px, e o `truncate`
                 cortava a ponta do g e do p (prova #6695). O
                 `title` devolve o nome inteiro para quem passa o mouse. */}
-            {(visibleTags.length > 0 || overflow > 0) && (
+            {!simples && (visibleTags.length > 0 || overflow > 0) && (
               <div
                 data-testid="faixa-de-etiquetas"
                 // A faixa de ETIQUETAS tem o próprio contêiner: o `nowrap` do
@@ -775,7 +823,7 @@ export function ConversationListItem({
                 )}
               </div>
             )}
-            {mostrarAtendente && comando.quem === "humano" && (
+            {!simples && mostrarAtendente && comando.quem === "humano" && (
               <OwnerBadge ownerKind="user" ownerName={comando.nome ?? t("Atendente")} compacto />
             )}
             {/* #2383: `min-w-0` + `max-w` + `truncate` — o mesmo tratamento do
@@ -783,7 +831,7 @@ export function ConversationListItem({
                 nome de canal comprido ESTOURARIA a faixa para fora da coluna da
                 lista (critério de aceite: layout utilizável com nomes maiores).
                 O `title` devolve o texto inteiro para quem passa o mouse. */}
-            {mostrarCanal && rotuloCanal && (
+            {!simples && mostrarCanal && rotuloCanal && (
               // #5469: a cor vem do ID do canal (`RotuloDoCanal`), estável entre
               // telas e recarregamentos. O nome continua no rótulo — quem não
               // distingue os tons lê o mesmo texto de antes.
