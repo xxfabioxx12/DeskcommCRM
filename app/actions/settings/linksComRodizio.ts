@@ -8,9 +8,12 @@ import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
-import { channelBrand } from "@/lib/channels/presentation";
 import { supportWriteError } from "@/lib/impersonate/support";
-import { rodizioSchema, type RodizioInput } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
+import {
+  numerosDeWhatsapp,
+  rodizioSchema,
+  type RodizioInput,
+} from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type Resultado = { ok: true; id: string } | { ok: false; error: string };
@@ -46,16 +49,8 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
 
   // Só números da própria organização, não arquivados. O primeiro com telefone
   // vira o número reserva do link (o núcleo exige um, mesmo no destino fixo).
-  const { data: sessoes, error: erroSessoes } = await admin
-    .from("channel_sessions")
-    .select("id,phone_number,provider")
-    .eq("organization_id", quem.orgId)
-    .is("archived_at", null)
-    .order("created_at", { ascending: true });
-  const lidas = (
-    (sessoes ?? []) as { id: string; phone_number: string | null; provider: string }[]
-  ).filter((s) => channelBrand(s) === "whatsapp");
-  if (erroSessoes || numeros.some((n) => !lidas.some((s) => s.id === n)))
+  const lidas = await numerosDeWhatsapp(admin, quem.orgId).catch(() => null);
+  if (!lidas || numeros.some((n) => !lidas.some((s) => s.id === n)))
     return { ok: false, error: "Algum número escolhido não existe mais. Atualize a página." };
   const telefoneDe = (id: string) =>
     lidas.find((s) => s.id === id)?.phone_number?.replace(/\D/g, "");

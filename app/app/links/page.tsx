@@ -8,11 +8,11 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import {
   listarLinksComRodizio,
   metricasDoRodizio,
+  numerosDeWhatsapp,
   type Periodo,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
-import { channelBrand } from "@/lib/channels/presentation";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { PainelDeLinks, type NumeroDoPainel } from "./_painel";
+import { PainelDeLinks } from "./_painel";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Links" };
@@ -33,35 +33,20 @@ export default async function LinksPage({
   const pedido = (await searchParams).periodo as Periodo | undefined;
   const periodo: Periodo = pedido && PERIODOS.includes(pedido) ? pedido : "hoje";
   const admin = createAdminClient();
-  const [links, metricas, sessoes] = await Promise.all([
+  const [links, metricas, numeros] = await Promise.all([
     listarLinksComRodizio(admin, org.orgId).catch(() => null),
     metricasDoRodizio(admin, org.orgId, periodo).catch(() => null),
-    admin
-      .from("channel_sessions")
-      .select("id,display_name,phone_number,status,provider")
-      .eq("organization_id", org.orgId)
-      .is("archived_at", null)
-      .order("created_at", { ascending: true }),
+    numerosDeWhatsapp(admin, org.orgId).catch(() => null),
   ]);
-
-  // Só WhatsApp entra na fila: o destino é sempre um wa.me.
-  const numeros = ((sessoes.data ?? []) as (NumeroDoPainel & { provider: string })[])
-    .filter((s) => channelBrand(s) === "whatsapp")
-    .map(({ id, display_name, phone_number, status }) => ({
-      id,
-      display_name,
-      phone_number,
-      status,
-    }));
 
   return (
     <PainelDeLinks
       links={links}
       metricas={metricas}
-      numeros={numeros}
-      numerosIndisponiveis={Boolean(sessoes.error)}
+      numeros={numeros ?? []}
+      numerosIndisponiveis={numeros === null}
       periodo={periodo}
-      podeEditar={podeAdministrarEmpresa(user, org) && !sessoes.error}
+      podeEditar={podeAdministrarEmpresa(user, org) && numeros !== null}
       idioma={user.idioma}
     />
   );

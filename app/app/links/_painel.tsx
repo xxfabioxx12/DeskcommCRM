@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import { copyToClipboard } from "@/lib/clipboard";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
@@ -91,6 +92,7 @@ export function PainelDeLinks({
   idioma: Idioma;
 }) {
   const t = (v: string) => traduzir(v, idioma);
+  const telefoneExemplo = useTelefoneExemplo();
   const periodos: [Periodo, string][] = [
     ["hoje", t("Hoje")],
     ["ontem", t("Ontem")],
@@ -552,7 +554,7 @@ export function PainelDeLinks({
                     <Textarea
                       id="rodizio-avulsos"
                       rows={3}
-                      placeholder="+55 51 99999-0000"
+                      placeholder={telefoneExemplo}
                       value={avulsosTexto}
                       onChange={(e) => setAvulsosTexto(e.target.value)}
                     />

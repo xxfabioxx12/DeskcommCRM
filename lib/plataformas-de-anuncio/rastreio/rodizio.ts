@@ -16,6 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { channelBrand } from "@/lib/channels/presentation";
 import { logger } from "@/lib/logger";
 import { mensagemComRef, type LinkRastreavel } from "./contrato";
 import { destinoDoLink } from "./links";
@@ -185,6 +186,36 @@ export function intervaloDoPeriodo(
     case "mes":
       return { inicio: meiaNoite(`${dia.slice(0, 7)}-01`).toISOString(), fim: amanha };
   }
+}
+
+/**
+ * Os números que podem entrar na fila: da organização, não arquivados e só
+ * WhatsApp, porque o destino é sempre um wa.me. A tela e a gravação usam esta
+ * mesma leitura. Lança quando o banco falha: lista vazia diria "não há número".
+ */
+export async function numerosDeWhatsapp(admin: SupabaseClient, orgId: string) {
+  const { data, error } = await admin
+    .from("channel_sessions")
+    .select("id,display_name,phone_number,status,provider")
+    .eq("organization_id", orgId)
+    .is("archived_at", null)
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(`rodizio_numeros: ${error.message}`);
+  type Linha = {
+    id: string;
+    display_name: string | null;
+    phone_number: string | null;
+    status: string;
+    provider: string;
+  };
+  return ((data ?? []) as Linha[])
+    .filter((s) => channelBrand(s) === "whatsapp")
+    .map(({ id, display_name, phone_number, status }) => ({
+      id,
+      display_name,
+      phone_number,
+      status,
+    }));
 }
 
 export async function listarLinksComRodizio(
