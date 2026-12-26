@@ -255,8 +255,9 @@ beforeAll(async () => {
   );
   await pool.query(
     `insert into channel_sessions (id, organization_id, provider, meta_phone_number_id,
-                                   meta_waba_id, status, webhook_secret_encrypted)
-     values ($1,$2,'meta_cloud','111','222','WORKING','\\x00'::bytea)
+                                   meta_waba_id, status, webhook_secret_encrypted, responde_sozinho)
+     -- Fork (9005): o número oficial nasce com "responder automaticamente" desligado.
+     values ($1,$2,'meta_cloud','111','222','WORKING','\\x00'::bytea, true)
      on conflict (id) do nothing`,
     [SESSION_META, ORG],
   );

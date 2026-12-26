@@ -79,6 +79,7 @@ describe("0087 · o canal da sessão chega ao clone", () => {
     // continua valendo — é ela que pega coluna `meta_*` que apareça SEM intenção.
     expect(cols).toEqual([
       "meta_connection_origin",
+      "meta_messaging_account_id", // fork 9005
       "meta_phone_number_id",
       "meta_token_encrypted",
       "meta_waba_id",
