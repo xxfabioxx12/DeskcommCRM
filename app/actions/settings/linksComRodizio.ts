@@ -12,10 +12,12 @@ import {
   rodizioSchema,
   type RodizioInput,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
+import { linkDeOutroSetor, recorteDosLinks } from "@/lib/plataformas-de-anuncio/rastreio/recorte";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type Resultado = { ok: true; id: string } | { ok: false; error: string };
 const TELA = "/app/links";
+const DE_OUTRO_SETOR = "Este link é de outro setor. Peça a um administrador.";
 
 export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resultado> {
   const parsed = rodizioSchema.safeParse(input);
@@ -36,6 +38,8 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
   const lidas = await numerosDeWhatsapp(admin, quem.orgId).catch(() => null);
   if (!lidas || numeros.some((n) => !lidas.some((s) => s.id === n)))
     return { ok: false, error: "Algum número escolhido não existe mais. Atualize a página." };
+  const recorte = recorteDosLinks(quem.bloqueados, lidas);
+  if (linkDeOutroSetor({ numeros, setor }, recorte)) return { ok: false, error: DE_OUTRO_SETOR };
   const telefoneDe = (id: string) =>
     lidas.find((s) => s.id === id)?.phone_number?.replace(/\D/g, "");
   if (avulsos.some((a) => numeros.some((n) => telefoneDe(n) === a)))
@@ -64,11 +68,13 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
   if (id) {
     const { data: atual } = await admin
       .from("ad_tracking_link_rodizio")
-      .select("slug")
+      .select("slug,numeros,setor")
       .eq("organization_id", quem.orgId)
       .eq("link_id", id)
       .maybeSingle();
     if (!atual) return { ok: false, error: "Este link não existe mais. Atualize a página." };
+    if (linkDeOutroSetor(atual as { numeros: string[]; setor: string | null }, recorte))
+      return { ok: false, error: DE_OUTRO_SETOR };
     // O endereço já está publicado em botão, vídeo e anúncio: trocar mataria todos.
     if ((atual as { slug: string }).slug !== slug)
       return { ok: false, error: "O endereço não muda depois de criado. Crie outro link." };
@@ -154,7 +160,23 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
 export async function zerarFilaDoRodizio(linkId: string): Promise<Resultado> {
   const quem = await quemMexeNosLinks();
   if (!quem.ok) return quem;
-  const { data, error } = await createAdminClient()
+  const admin = createAdminClient();
+  if (quem.bloqueados.length > 0) {
+    const [lidas, { data: atual }] = await Promise.all([
+      numerosDeWhatsapp(admin, quem.orgId).catch(() => null),
+      admin
+        .from("ad_tracking_link_rodizio")
+        .select("numeros,setor")
+        .eq("organization_id", quem.orgId)
+        .eq("link_id", linkId)
+        .maybeSingle(),
+    ]);
+    if (!lidas || !atual) return { ok: false, error: "Não foi possível zerar a fila deste link." };
+    const link = atual as { numeros: string[]; setor: string | null };
+    if (linkDeOutroSetor(link, recorteDosLinks(quem.bloqueados, lidas)))
+      return { ok: false, error: DE_OUTRO_SETOR };
+  }
+  const { data, error } = await admin
     .from("ad_tracking_link_rodizio")
     .update({ posicao: 0, no_lote: 0 })
     .eq("organization_id", quem.orgId)

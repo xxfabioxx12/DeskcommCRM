@@ -46,12 +46,15 @@ function umTelefone(texto: string): string | null {
 
 export function AbaDeNumeros({
   gestao,
+  alheios,
   links,
   cliques,
   podeCuidar,
   t,
 }: {
   gestao: NumeroDoRodizio[];
+  /** Links e números de outro setor: a pessoa vê, mas não muda. */
+  alheios: string[];
   links: LinkComRodizio[];
   cliques: CliquesDoPeriodo | null;
   podeCuidar: boolean;
@@ -60,7 +63,7 @@ export function AbaDeNumeros({
   const router = useRouter();
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [pending, start] = useTransition();
-  const deRodizio = links.filter((l) => !l.destino_url);
+  const deRodizio = links.filter((l) => !l.destino_url && !alheios.includes(l.id));
   const emUso = gestao.filter((n) => n.links.length > 0);
   const ordenados = [...gestao].sort(
     (a, b) => Number(b.links.length > 0) - Number(a.links.length > 0),
@@ -140,6 +143,7 @@ export function AbaDeNumeros({
             .filter((c) => n.telefone && c.telefone === n.telefone)
             .reduce((s, c) => s + c.cliques, 0);
           const conectado = n.status === "WORKING";
+          const meu = podeCuidar && !alheios.includes(n.chave);
           return (
             <article key={n.chave} className="space-y-3 rounded-lg border bg-surface p-4">
               <div>
@@ -162,7 +166,12 @@ export function AbaDeNumeros({
                 {n.links.length} {t(n.links.length === 1 ? "link" : "links")} ·{" "}
                 {cliques ? recebidos : "—"} {t("cliques no período")}
               </p>
-              {podeCuidar && (
+              {podeCuidar && !meu && (
+                <p className="text-xs text-muted-foreground">
+                  {t("De outro setor: só um administrador muda.")}
+                </p>
+              )}
+              {meu && (
                 <div className="flex flex-wrap gap-2">
                   {n.doCrm && !conectado && (
                     <Button size="sm" asChild>
@@ -231,7 +240,9 @@ export function AbaDeNumeros({
       {dialogo?.tipo === "trocar" && (
         <DialogoDeTroca
           numero={dialogo.numero}
-          outros={gestao.filter((g) => g.chave !== dialogo.numero.chave && g.telefone)}
+          outros={gestao.filter(
+            (g) => g.chave !== dialogo.numero.chave && g.telefone && !alheios.includes(g.chave),
+          )}
           pending={pending}
           t={t}
           onFechar={() => setDialogo(null)}

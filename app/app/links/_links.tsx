@@ -25,6 +25,7 @@ export function AbaDeLinks({
   metricas,
   numeros,
   gestao,
+  alheios,
   setores,
   produtos,
   origin,
@@ -37,6 +38,8 @@ export function AbaDeLinks({
   metricas: MetricasRodizio[] | null;
   numeros: NumeroDoPainel[];
   gestao: NumeroDoRodizio[];
+  /** Links e números de outro setor: a pessoa vê, mas não muda. */
+  alheios: string[];
   setores: string[];
   produtos: string[];
   origin: string;
@@ -105,6 +108,7 @@ export function AbaDeLinks({
         {visiveis.map((l) => {
           const m = metricas?.find((v) => v.link_id === l.id);
           const url = origin ? `${origin}/r/${l.slug}` : `/r/${l.slug}`;
+          const meu = podeCuidar && !alheios.includes(l.id);
           const fixo = l.destino_url !== null;
           const fila = [...l.numeros, ...l.avulsos].map((chave) =>
             gestao.find((g) => g.chave === chave),
@@ -212,12 +216,12 @@ export function AbaDeLinks({
                 <Button variant="outline" size="sm" onClick={() => setComUtm(l)}>
                   {t("Copiar com UTM")}
                 </Button>
-                {podeCuidar && (
+                {meu && (
                   <Button variant="outline" size="sm" onClick={() => setAberto({ link: l })}>
                     {t("Editar")}
                   </Button>
                 )}
-                {podeCuidar && !fixo && (
+                {meu && !fixo && (
                   <Button variant="ghost" size="sm" disabled={pending} onClick={() => zerar(l)}>
                     {t("Zerar fila")}
                   </Button>
@@ -246,7 +250,7 @@ export function AbaDeLinks({
       {aberto && (
         <FormularioDoLink
           link={aberto.link}
-          numeros={numeros}
+          numeros={numeros.filter((n) => !alheios.includes(n.id))}
           setores={setores}
           produtos={produtos}
           origin={origin}

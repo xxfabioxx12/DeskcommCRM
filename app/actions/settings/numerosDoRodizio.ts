@@ -16,6 +16,11 @@ import {
   trocarNumero,
 } from "@/lib/plataformas-de-anuncio/rastreio/numeros-do-rodizio";
 import {
+  linkDeOutroSetor,
+  recorteDosLinks,
+  type RecorteDosLinks,
+} from "@/lib/plataformas-de-anuncio/rastreio/recorte";
+import {
   listarLinksComRodizio,
   numerosDeWhatsapp,
   type LinkComRodizio,
@@ -26,6 +31,8 @@ type Resultado = { ok: true; mudados: number } | { ok: false; error: string };
 const TELA = "/app/links";
 const FALHOU = "Não foi possível salvar. Atualize a página e tente novamente.";
 
+const DE_OUTRO_SETOR = "Este número é de outro setor. Peça a um administrador.";
+
 const telefone = z.string().regex(/^[1-9][0-9]{7,14}$/);
 /** Conexão do CRM (id) ou número avulso (telefone). */
 const chave = z.union([z.uuid(), telefone]);
@@ -34,7 +41,10 @@ type Contexto = {
   admin: SupabaseClient;
   orgId: string;
   userId: string;
+  /** Só os que a pessoa pode mudar: os de outro setor ficam como estão. */
   links: LinkComRodizio[];
+  alheios: LinkComRodizio[];
+  recorte: RecorteDosLinks;
   /** Id da conexão → telefone em dígitos. */
   fones: Map<string, string>;
 };
@@ -49,7 +59,18 @@ async function abrir(): Promise<({ ok: true } & Contexto) | { ok: false; error: 
       numerosDeWhatsapp(admin, quem.orgId),
     ]);
     const fones = new Map(numeros.map((n) => [n.id, soDigitos(n.phone_number)]));
-    return { ok: true, admin, orgId: quem.orgId, userId: quem.userId, links, fones };
+    const recorte = recorteDosLinks(quem.bloqueados, numeros);
+    const alheios = links.filter((l) => linkDeOutroSetor(l, recorte));
+    return {
+      ok: true,
+      admin,
+      orgId: quem.orgId,
+      userId: quem.userId,
+      links: links.filter((l) => !alheios.includes(l)),
+      alheios,
+      recorte,
+      fones,
+    };
   } catch {
     return { ok: false, error: FALHOU };
   }
@@ -61,6 +82,10 @@ function canonica(ctx: Contexto, valor: string): string | null {
   if (!telefone.safeParse(valor).success) return null;
   return [...ctx.fones].find(([, fone]) => fone === valor)?.[0] ?? valor;
 }
+
+/** Número de conexão de outro setor, ou externo que atende num link de outro setor. */
+const numeroAlheio = (ctx: Contexto, chave: string) =>
+  ctx.recorte.numeros.has(chave) || ctx.alheios.some((l) => l.avulsos.includes(chave));
 
 /** Grava a fila e o número reserva do link (o que atende se a fila falhar). */
 async function gravarFila(
@@ -148,6 +173,9 @@ export async function pausarNumeroDoRodizio(valor: string, pausado: boolean): Pr
   if (!lido.success || typeof pausado !== "boolean") return { ok: false, error: FALHOU };
   const ctx = await abrir();
   if (!ctx.ok) return ctx;
+  // Pelo telefone também: digitar o número do suporte não pode pausar o suporte.
+  if (numeroAlheio(ctx, canonica(ctx, lido.data) ?? lido.data))
+    return { ok: false, error: DE_OUTRO_SETOR };
   const fone = ctx.fones.get(lido.data) ?? lido.data;
   if (!telefone.safeParse(fone).success)
     return { ok: false, error: "Este número ainda não tem telefone conectado." };
@@ -173,6 +201,7 @@ export async function definirLinksDoNumero(
   if (!ctx.ok) return ctx;
   const numero = canonica(ctx, lido.data.chave);
   if (!numero) return { ok: false, error: "Este número não existe mais. Atualize a página." };
+  if (numeroAlheio(ctx, numero)) return { ok: false, error: DE_OUTRO_SETOR };
   const pedidos = new Set(lido.data.links);
   const r = await gravarFilas(
     ctx,
@@ -206,6 +235,8 @@ export async function substituirNumeroDoRodizio(de: string, para: string): Promi
   if (!ctx.ok) return ctx;
   const novo = canonica(ctx, lido.data[1]);
   if (!novo) return { ok: false, error: "Este número não existe mais. Atualize a página." };
+  if (numeroAlheio(ctx, lido.data[0]) || numeroAlheio(ctx, novo))
+    return { ok: false, error: DE_OUTRO_SETOR };
   if (novo === lido.data[0]) return { ok: false, error: "Escolha um número diferente." };
   if (ctx.fones.has(novo) && !ctx.fones.get(novo))
     return { ok: false, error: "Este número ainda não tem telefone conectado." };
@@ -222,7 +253,7 @@ export async function substituirNumeroDoRodizio(de: string, para: string): Promi
   return r;
 }
 
-/** Liga ou desliga "pular número desconectado" em todos os links de rodízio. */
+/** Liga ou desliga "pular número desconectado" em todos os links que a pessoa cuida. */
 export async function pularDesconectadosEmTodos(pular: boolean): Promise<Resultado> {
   if (typeof pular !== "boolean") return { ok: false, error: FALHOU };
   const ctx = await abrir();
@@ -232,6 +263,10 @@ export async function pularDesconectadosEmTodos(pular: boolean): Promise<Resulta
     .update({ pular_caidos: pular })
     .eq("organization_id", ctx.orgId)
     .is("destino_url", null)
+    .in(
+      "link_id",
+      ctx.links.map((l) => l.id),
+    )
     .neq("pular_caidos", pular)
     .select("link_id");
   if (error) return { ok: false, error: FALHOU };
