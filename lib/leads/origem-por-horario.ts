@@ -296,32 +296,30 @@ export async function casarOrigemPorHorario(
     );
     // ponytail: o clique não guarda qual número da fila recebeu; vale "a sessão está
     // na fila do link". Gravar o número escolhido no clique pediria mexer no núcleo.
-    // Fica de fora o clique que pode ter ido para onde o CRM não vê: endereço fixo,
-    // fila sem este número, ou fila com número avulso — esta só entra quando o
-    // cliente mandou a mensagem do próprio link, que prova de onde ele veio.
+    // O link com rodízio só entra quando a mensagem é a dele: o texto prova de qual
+    // link a pessoa veio, e quem escreveu outra coisa fica sem origem, nunca com a errada.
+    // Fica de fora também o endereço fixo e a fila sem este número: o CRM não vê o destino.
     const texto = textoComparavel(entrada.texto);
     const linksDoTexto = new Set(
       ((links.data ?? []) as Array<{ id: string; message_template?: string | null }>)
         .filter(
           (l) =>
             texto !== "" &&
-            filas.has(l.id) &&
             textoComparavel(mensagemDoRodizio(l.message_template ?? "")) === texto,
         )
         .map((l) => l.id),
     );
-    const possiveis = linhas.filter((c) => {
+    const doRodizio = linhas.filter((c) => {
       const fila = filas.get(c.tracking_link_id);
-      if (!fila) return true;
       return (
-        fila.destino_url === null &&
+        fila?.destino_url === null &&
         fila.numeros.includes(channelSessionId) &&
-        (fila.avulsos.length === 0 || linksDoTexto.has(c.tracking_link_id))
+        linksDoTexto.has(c.tracking_link_id)
       );
     });
-    // Mensagem igual à de um link: só os cliques dele disputam.
-    const doTexto = possiveis.filter((c) => linksDoTexto.has(c.tracking_link_id));
-    const deduziveis = doTexto.length > 0 ? doTexto : possiveis;
+    // Com a prova do texto, o link comum (que manda o `[ref:]`) não disputa o clique.
+    const deduziveis =
+      doRodizio.length > 0 ? doRodizio : linhas.filter((c) => !filas.has(c.tracking_link_id));
     const numeroDoLink = new Map<string, string | null>(
       ((links.data ?? []) as Array<{ id: string; whatsapp_e164: string }>).map((l) => [
         l.id,

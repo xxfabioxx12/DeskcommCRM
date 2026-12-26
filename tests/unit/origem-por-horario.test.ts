@@ -422,12 +422,34 @@ describe("casarOrigemPorHorario — com banco", () => {
       expect(estampa()?.args).toMatchObject({ p_metadata: { utm_campaign: "links" } });
     });
 
-    it("fila com número fora do CRM só vale quando a mensagem é a do link", async () => {
-      filasDoBanco = [fila("l-links", ["5551999990009"]), fila("l-pixel", ["5551999990009"])];
+    it("quem escreveu outra coisa fica sem origem, nunca com a errada", async () => {
       await comTexto("oi, tudo bem?");
+      await comTexto("Vim pela página do Super Links, quanto custa?");
       expect(updatesDeClique()).toHaveLength(0);
+      expect(estampa()).toBeUndefined();
+    });
+
+    it("fila com número fora do CRM também vale, porque o texto prova o link", async () => {
+      filasDoBanco = [fila("l-links", ["5551999990009"]), fila("l-pixel", ["5551999990009"])];
       await comTexto("Vim pela página do Super Links");
       expect(cliqueReservado()).toBe("c-links");
+    });
+
+    it("dois cliques no mesmo link: fica só a UTM em que os dois concordam", async () => {
+      cliquesPendentes = [
+        clicou("c-2", "l-links", 20, { utm_source: "comercial", utm_campaign: "pagina-b" }),
+        clicou("c-1", "l-links", 60, { utm_source: "comercial", utm_campaign: "pagina-a" }),
+      ];
+      await comTexto("Vim pela página do Super Links");
+      const metadata = (estampa()?.args as { p_metadata: Record<string, unknown> }).p_metadata;
+      expect(metadata.utm_source).toBe("comercial");
+      expect(metadata.utm_campaign).toBeUndefined();
+    });
+
+    it("cliente que já existia antes do clique não ganha origem", async () => {
+      contatoCriadoEm = new Date(Date.now() - 86_400_000).toISOString();
+      await comTexto("Vim pela página do Super Links");
+      expect(updatesDeClique()).toHaveLength(0);
     });
 
     it("mensagem do link em número que não está na fila dele: não é deste clique", async () => {
