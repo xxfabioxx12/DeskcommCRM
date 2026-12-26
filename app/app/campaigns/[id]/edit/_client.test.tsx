@@ -6,7 +6,7 @@
  * de `buscarCandidatos` só protege o operador se a edição — que é onde uma
  * campanha grande é conferida de novo — também mostrar o recibo.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { avaliarModeloParaCampanha, type ModeloEscolhido } from "@/lib/campanhas/template-da-campanha";
@@ -84,6 +84,32 @@ vi.mock("@/hooks/campanhas/useModeloDaCampanha", () => ({
       ? modelo.fn(escolhido)
       : { carregando: false, opcoes: [], atual: null, desatualizado: false, preencher: modelo.preencher },
 }));
+
+const vocabulario = vi.hoisted(() => ({
+  data: ["vip", "cliente ouro", "são paulo"] as string[],
+  // Só a busca completa (`?busca=`) enxerga esta: a leitura sem busca corta em 200.
+  completa: ["antiga"] as string[],
+  isError: false,
+}));
+
+vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
+  useContactTagVocabulary: (_orgId: string | null, busca = "") => {
+    const procurada = busca.trim().toLowerCase();
+    if (procurada === "") return { data: vocabulario.data, isError: false };
+    return {
+      data: [...vocabulario.data, ...vocabulario.completa].filter((tag) =>
+        tag.toLowerCase().includes(procurada),
+      ),
+      isError: false,
+    };
+  },
+}));
+
+function informarEtiqueta(rotulo: string, valor: string) {
+  const campo = screen.getByLabelText(rotulo);
+  fireEvent.change(campo, { target: { value: valor } });
+  fireEvent.keyDown(campo, { key: "Enter" });
+}
 
 const AVISO = /bateu o teto de 20\.000 negócios desta prévia/;
 
@@ -205,5 +231,112 @@ describe("prévia por template: o exemplo nunca fica velho", () => {
     fireEvent.change(screen.getByLabelText("Template aprovado pela Meta"), { target: { value: "retorno|pt_BR" } });
     expect(screen.queryByText(/Ana/)).not.toBeInTheDocument();
     expect(screen.getByText("Olá {{1}}, voltamos!")).toBeInTheDocument();
+  });
+});
+
+/**
+ * #6404 — também na edição os dois campos de público são seletor de chips com
+ * busca do vocabulário da organização; o valor salvo continua a lista de nomes
+ * (mesmo formato de antes), e o texto livre desconhecido segue aceito.
+ */
+describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
+  const abrir = async () => {
+    render(<EditarCampanha id="c1" />);
+    await screen.findByLabelText("Texto da mensagem");
+  };
+  const salvarAgora = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    await waitFor(() => expect(salvar.mutateAsync).toHaveBeenCalledTimes(1));
+  };
+  const corpoSalvo = () => salvar.mutateAsync.mock.calls[0]![0];
+
+  beforeEach(() => {
+    canais.data = [];
+    carga.campanha = null;
+    modelo.preencher = null;
+    modelo.fn = null;
+    previa.data = previa.dados();
+    previa.mutate.mockClear();
+    salvar.mutateAsync.mockReset();
+    salvar.mutateAsync.mockResolvedValue({});
+  });
+
+  it("os dois campos são seletor com chips e busca, não input livre", async () => {
+    await abrir();
+    expect(screen.queryByPlaceholderText("separe por vírgula")).not.toBeInTheDocument();
+    for (const id of ["e-com-tags", "e-sem-tags"]) {
+      const campo = screen.getByTestId(`campo-${id}`);
+      expect(within(campo).getByPlaceholderText("Digite para buscar etiquetas…")).toBeInTheDocument();
+      expect(within(campo).getByTestId("sugestao-sao paulo")).toBeInTheDocument();
+    }
+  });
+
+  it("chips carregados, remoção, sugestão e etiqueta nova salvam a lista de sempre", async () => {
+    carga.campanha = {
+      ...CAMPANHA,
+      audience_filter: {
+        com_alguma_tag: ["vip"],
+        sem_tags: ["nao-convidar"],
+        limite: 100,
+      },
+    };
+    await abrir();
+
+    const com = screen.getByTestId("campo-e-com-tags");
+    const sem = screen.getByTestId("campo-e-sem-tags");
+    expect(within(com).getByText("vip")).toBeInTheDocument();
+    expect(within(sem).getByText("nao-convidar")).toBeInTheDocument();
+
+    fireEvent.click(within(com).getByTestId("sugestao-cliente ouro"));
+    fireEvent.click(within(sem).getByRole("button", { name: "Remover etiqueta nao-convidar" }));
+    informarEtiqueta("Sem nenhuma destas etiquetas", "Etiqueta Nova");
+
+    await salvarAgora();
+    expect(corpoSalvo().audience_filter).toMatchObject({
+      com_alguma_tag: ["vip", "cliente ouro"],
+      sem_tags: ["etiqueta nova"],
+      limite: 100,
+    });
+  });
+
+  it("texto digitado sem Enter entra na prévia e no filtro salvo", async () => {
+    carga.campanha = { ...CAMPANHA, audience_filter: { limite: 100 } };
+    await abrir();
+
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
+      target: { value: "VIP" },
+    });
+    fireEvent.change(screen.getByLabelText("Sem nenhuma destas etiquetas"), {
+      target: { value: "Cliente Novo" },
+    });
+    // Sem Enter ainda é rascunho: não virou chip.
+    expect(screen.queryByRole("button", { name: "Remover etiqueta vip" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
+    await waitFor(() => expect(previa.mutate).toHaveBeenCalled());
+    expect(previa.mutate.mock.calls[0]![0]).toMatchObject({
+      audience_filter: { com_alguma_tag: ["vip"], sem_tags: ["cliente novo"] },
+    });
+
+    await salvarAgora();
+    expect(corpoSalvo().audience_filter).toMatchObject({
+      com_alguma_tag: ["vip"],
+      sem_tags: ["cliente novo"],
+    });
+  });
+
+  it("nome que não existe aparece no aviso e etiqueta fora das 200 não", async () => {
+    carga.campanha = { ...CAMPANHA, audience_filter: { limite: 100 } };
+    await abrir();
+
+    // "antiga" só a busca completa (`?busca=`) devolve; a lista sem busca não a tem.
+    informarEtiqueta("Com alguma destas etiquetas", "antiga");
+    expect(screen.getByRole("button", { name: "Remover etiqueta antiga" })).toBeInTheDocument();
+    expect(screen.queryByTestId("aviso-etiquetas-desconhecidas")).toBeNull();
+
+    informarEtiqueta("Com alguma destas etiquetas", "fantasma");
+    const aviso = await screen.findByTestId("aviso-etiquetas-desconhecidas");
+    expect(aviso).toHaveTextContent("Estas etiquetas não existem na organização:");
+    expect(aviso).toHaveTextContent("fantasma");
   });
 });

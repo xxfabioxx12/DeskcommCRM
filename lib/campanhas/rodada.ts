@@ -160,6 +160,7 @@ interface CampanhaRow {
   template_contract_hash: string | null;
   template_slot_map: unknown;
   intervalo_segundos: number | null;
+  intervalo_max_segundos: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
   teto_diario: number | null;
@@ -171,7 +172,7 @@ interface CampanhaRow {
 const COLUNAS_DA_CAMPANHA =
   "id, organization_id, channel_session_id, name, message_body, content_version, " +
   "message_mode, template_name, template_language, template_contract_hash, template_slot_map, " +
-  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, started_at";
+  "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, started_at";
 
 /** Falhas seguidas que pausam a campanha num número que exige template. */
 export const FALHAS_SEGUIDAS_QUE_PAUSAM = 5;
@@ -547,6 +548,8 @@ async function rodarUmaCampanha(
   const pool = getRequestPool();
   const ritmo: RitmoDaCampanha = {
     intervaloSegundos: campanha.intervalo_segundos,
+    intervaloMaxSegundos: campanha.intervalo_max_segundos,
+    semente: campanha.id,
     janelaInicioHora: campanha.janela_inicio_hora,
     janelaFimHora: campanha.janela_fim_hora,
     tetoDiario: campanha.teto_diario,

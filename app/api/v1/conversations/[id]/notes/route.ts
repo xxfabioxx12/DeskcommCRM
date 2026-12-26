@@ -22,6 +22,7 @@ import {
 import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 import { createNoteSchema } from "@/lib/schemas/notes";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { exigirConversaDoSetor } from "@/lib/inbox/recorte-do-setor";
 
@@ -68,13 +69,13 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
   if (foraDoSetor) return foraDoSetor;
 
   const supabase = authz.supabase;
-  const { data: conversation } = await supabase
-    .from("conversations")
-    .select("id")
-    .eq("id", id)
-    .eq("organization_id", organizationId)
-    .maybeSingle();
-  if (!conversation) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId, actor: authz.actor },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   const { data, error } = await supabase
     .from("conversation_notes")
@@ -118,13 +119,13 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (foraDoSetor) return foraDoSetor;
 
   const supabase = authz.supabase;
-  const { data: conversation } = await supabase
-    .from("conversations")
-    .select("id")
-    .eq("id", id)
-    .eq("organization_id", organizationId)
-    .maybeSingle();
-  if (!conversation) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId, actor: authz.actor },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   const raw = await req.json().catch(() => null);
   const parsed = createNoteSchema.safeParse(raw);

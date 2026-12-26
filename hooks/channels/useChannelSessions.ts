@@ -1,6 +1,7 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 
+import { useConsultaDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { apiClient } from "@/lib/api/client";
 
 export interface ChannelSession {
@@ -72,7 +73,9 @@ export function useChannelSessions(opts?: {
   /** Cópia NODZ: só o rótulo e o aviso de queda pedem o número de outro setor; menu nenhum. */
   incluirForaDoSetor?: boolean;
 }) {
-  const query = useQuery({
+  const habilitada = opts?.enabled ?? true;
+  // A casca busca esta lista antes de a página hidratar (ver `useConsultaDepoisDeMontar`).
+  const query = useConsultaDepoisDeMontar(useQuery({
     queryKey: ["channel-sessions"],
     queryFn: async () => {
       return apiClient.get<{
@@ -82,8 +85,8 @@ export function useChannelSessions(opts?: {
     },
     staleTime: 15_000,
     refetchInterval: opts?.refetchInterval,
-    enabled: opts?.enabled ?? true,
-  });
+    enabled: habilitada,
+  }), habilitada);
 
   const doSetor = (lista: ChannelSession[] | undefined) =>
     opts?.incluirForaDoSetor || !Array.isArray(lista) ? lista : lista.filter((c) => !c.fora_do_setor);

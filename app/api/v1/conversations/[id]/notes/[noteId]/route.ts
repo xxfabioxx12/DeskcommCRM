@@ -11,6 +11,7 @@ import { fail, noContent } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { roleAtLeast } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { exigirConversaDoSetor } from "@/lib/inbox/recorte-do-setor";
 
@@ -42,6 +43,13 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams): Promis
   if (foraDoSetor) return foraDoSetor;
 
   const supabase = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: org.orgId, actor: { type: "user", id: user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   // Filtra também por conversation_id do path: a nota tem que pertencer À
   // conversa da URL (não só à org), senão o `[id]` seria decorativo e uma nota
   // poderia ser apagada via a URL de outra conversa.

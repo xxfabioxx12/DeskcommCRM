@@ -69,6 +69,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       // Template: a prévia resolve o MAPA por pessoa (quem fica sem o dado sai
       // como `variavel_ausente`, igual ao texto) e devolve o exemplo.
       slotMap: parsed.data.message_mode === "template" ? (parsed.data.template_slot_map ?? {}) : null,
+      amostraSemPessoal: authz.via === "token",
     });
     return ok(
       {

@@ -83,7 +83,7 @@ const CAMPANHA: CampanhaCarregada = {
   audience_version: 1,
   content_version: 2,
   scheduled_at: null,
-  intervalo_segundos: null,
+  intervalo_segundos: null, intervalo_max_segundos: null,
   janela_inicio_hora: null,
   janela_fim_hora: null,
   teto_diario: null,

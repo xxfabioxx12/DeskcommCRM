@@ -32,13 +32,15 @@ import { useModeloDaCampanha } from "@/hooks/campanhas/useModeloDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
-import { DESCRICAO_DA_VARIAVEL, VARIAVEIS_DA_CAMPANHA } from "@/lib/campanhas/renderizador";
 import {
   canalExigeTemplate,
   mensagemPronta,
   payloadDaMensagem,
   type ModeloEscolhido,
 } from "@/lib/campanhas/template-da-campanha";
+import { DESCRICAO_DA_VARIAVEL, VARIAVEIS_DA_CAMPANHA } from "@/lib/campanhas/renderizador";
+import { AvisoDeEtiquetasDesconhecidas } from "../../_components/AvisoDeEtiquetasDesconhecidas";
+import { EtiquetasDoPublico, etiquetasDoFiltro } from "../../_components/EtiquetasDoPublico";
 
 export function EditarCampanha({ id }: { id: string }) {
   const t = useT();
@@ -54,6 +56,10 @@ export function EditarCampanha({ id }: { id: string }) {
   const [liaRef, setLiaRef] = useState("");
   const [comAlgumaTag, setComAlgumaTag] = useState("");
   const [semTags, setSemTags] = useState("");
+  // O texto AINDA digitado nos campos de etiquetas, sem Enter: conta na prévia e
+  // no salvar, como o `<Input>` antigo em que o valor do campo era o filtro.
+  const [pendenteComAlgumaTag, setPendenteComAlgumaTag] = useState<string | null>(null);
+  const [pendenteSemTags, setPendenteSemTags] = useState<string | null>(null);
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
@@ -102,12 +108,12 @@ export function EditarCampanha({ id }: { id: string }) {
 
   const filtro = useMemo(
     () => ({
-      com_alguma_tag: listar(comAlgumaTag),
-      sem_tags: listar(semTags),
+      com_alguma_tag: etiquetasDoFiltro(comAlgumaTag, pendenteComAlgumaTag),
+      sem_tags: etiquetasDoFiltro(semTags, pendenteSemTags),
       sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
       limite: Number(limite) || 100,
     }),
-    [comAlgumaTag, semTags, semInteracao, limite],
+    [comAlgumaTag, semTags, pendenteComAlgumaTag, pendenteSemTags, semInteracao, limite],
   );
 
   const temCriterio =
@@ -236,20 +242,22 @@ export function EditarCampanha({ id }: { id: string }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="e-com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="e-com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
+              onPendente={setPendenteComAlgumaTag}
+              rotulo={t("Com alguma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="e-sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="e-sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
+              onPendente={setPendenteSemTags}
+              rotulo={t("Sem nenhuma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
@@ -273,6 +281,12 @@ export function EditarCampanha({ id }: { id: string }) {
             />
           </div>
         </div>
+        <AvisoDeEtiquetasDesconhecidas
+          comAlgumaTag={comAlgumaTag}
+          semTags={semTags}
+          comAlgumaTagPendente={pendenteComAlgumaTag}
+          semTagsPendente={pendenteSemTags}
+        />
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"

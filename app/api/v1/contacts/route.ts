@@ -62,7 +62,7 @@ async function resolveContactsAuth(req: NextRequest, requestId: string): Promise
   if (extractBearer(authHeader)) {
     let auth;
     try {
-      auth = await validateBearerToken(authHeader);
+      auth = await validateBearerToken(authHeader, { requestId });
     } catch (err) {
       if (err instanceof McpAuthError) {
         return {
@@ -107,7 +107,7 @@ async function resolveContactsAuth(req: NextRequest, requestId: string): Promise
       ok: true,
       organizationId: auth.organizationId,
       actor: auth.actor,
-      supabase: createAdminClient(),
+      supabase: createAdminClient({ semPessoal: true }),
     };
   }
 

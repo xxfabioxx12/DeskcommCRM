@@ -15,6 +15,7 @@
  * A prévia do público fica ao lado do filtro, e não depois: o número que o
  * operador precisa ver antes de apertar é "quantas pessoas isto pega".
  */
+import { NativeSelect } from "@/components/ui/native-select";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -27,12 +28,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCriarCampanha, usePreviaDaAudiencia } from "@/hooks/campanhas/useCampanhas";
 import { useModeloDaCampanha } from "@/hooks/campanhas/useModeloDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
+import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { ImportContactsDialog } from "@/components/contacts/ImportContactsDialog";
 import {
   acrescentarEtiqueta,
   etiquetaDaLeva as gerarEtiquetaDaLeva,
 } from "@/lib/campanhas/leva-da-planilha";
 import { useT } from "@/hooks/i18n/useT";
+import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
+import { AvisoDeEtiquetasDesconhecidas } from "../_components/AvisoDeEtiquetasDesconhecidas";
+import { EtiquetasDoPublico, etiquetasDoFiltro } from "../_components/EtiquetasDoPublico";
 import {
   useAgentesPublicados,
   useEtapas,
@@ -49,7 +54,14 @@ import {
 export function NovaCampanha() {
   const t = useT();
   const router = useRouter();
-  const canais = useChannelSessions();
+  // A lista de números vem por react-query e o SSR nunca a tem; o shell
+  // (`ConnectionHealthDot`) busca a mesma consulta antes de esta página
+  // hidratar. Quando ela chegava primeiro, as `<option>` nasciam num render
+  // comparado com um HTML só com "Escolha um número" (React #418) — o mesmo
+  // caso do seletor do Inbox (#6697). Ver `hooks/ui/useDepoisDeMontar.ts`.
+  const depoisDeMontar = useDepoisDeMontar();
+  const sessoes = useChannelSessions();
+  const canais = { data: depoisDeMontar ? sessoes.data : undefined };
   const criar = useCriarCampanha();
   const consulta = usePreviaDaAudiencia();
 
@@ -58,6 +70,9 @@ export function NovaCampanha() {
   const [baseLegal, setBaseLegal] = useState<"consent" | "legitimate_interest">("consent");
   const [liaRef, setLiaRef] = useState("");
   const [comAlgumaTag, setComAlgumaTag] = useState("");
+  // O texto AINDA digitado nos campos de etiquetas, sem Enter: conta na prévia e
+  // no salvar, como o `<Input>` antigo em que o valor do campo era o filtro.
+  const [pendenteComAlgumaTag, setPendenteComAlgumaTag] = useState<string | null>(null);
   /**
    * #5649 — a planilha de fora entra pela porta da importação de Contatos e
    * deixa em cada contato uma etiqueta única da leva; é por ela que o público
@@ -75,14 +90,15 @@ export function NovaCampanha() {
     entraramNaLista: number;
   } | null>(null);
   const [semTags, setSemTags] = useState("");
+  const [pendenteSemTags, setPendenteSemTags] = useState<string | null>(null);
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
   const [modelo, setModelo] = useState<ModeloEscolhido | null>(null);
   const [slotMap, setSlotMap] = useState<Record<string, string>>({});
   const [intervalo, setIntervalo] = useState("");
-  const [janelaInicio, setJanelaInicio] = useState("");
-  const [janelaFim, setJanelaFim] = useState("");
+  const [intervaloMax, setIntervaloMax] = useState("");
+  const [janela, setJanela] = useState({ inicio: "", fim: "" });
   const [tetoDiario, setTetoDiario] = useState("");
   const [tetoHorario, setTetoHorario] = useState("");
   const [extras, setExtras] = useState<string[]>([]);
@@ -106,14 +122,14 @@ export function NovaCampanha() {
 
   const filtro = useMemo(
     () => ({
-      com_alguma_tag: listar(comAlgumaTag),
-      sem_tags: listar(semTags),
+      com_alguma_tag: etiquetasDoFiltro(comAlgumaTag, pendenteComAlgumaTag),
+      sem_tags: etiquetasDoFiltro(semTags, pendenteSemTags),
       sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
       funis: funilDoPublico ? [funilDoPublico] : [],
       etapas: etapaDoPublico ? [etapaDoPublico] : [],
       limite: Number(limite) || 100,
     }),
-    [comAlgumaTag, semTags, semInteracao, funilDoPublico, etapaDoPublico, limite],
+    [comAlgumaTag, semTags, pendenteComAlgumaTag, pendenteSemTags, semInteracao, funilDoPublico, etapaDoPublico, limite],
   );
 
   const temCriterio =
@@ -124,6 +140,7 @@ export function NovaCampanha() {
     filtro.sem_interacao_ha_dias !== null;
 
   const podeSalvar =
+    !janelaIncompleta(janela) &&
     nome.trim() !== "" &&
     canal !== "" &&
     mensagemPronta(mensagem, exigeTemplate, modeloDaCampanha.preencher) &&
@@ -182,8 +199,9 @@ export function NovaCampanha() {
       lia_ref: liaRef.trim() || null,
       audience_filter: filtro,
       intervalo_segundos: intervalo ? Number(intervalo) : null,
-      janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
-      janela_fim_hora: janelaFim ? Number(janelaFim) : null,
+      intervalo_max_segundos: intervalo && intervaloMax ? Number(intervaloMax) : null,
+      janela_inicio_hora: janela.inicio ? Number(janela.inicio) : null,
+      janela_fim_hora: janela.fim ? Number(janela.fim) : null,
       teto_diario: tetoDiario ? Number(tetoDiario) : null,
       teto_horario: tetoHorario ? Number(tetoHorario) : null,
       channel_session_ids: extras,
@@ -221,9 +239,8 @@ export function NovaCampanha() {
         </div>
         <div className="space-y-2">
           <Label htmlFor="canal">{t("Enviar pelo número")}</Label>
-          <select
+          <NativeSelect
             id="canal"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
             value={canal}
             onChange={(e) => {
               const novo = e.target.value;
@@ -246,7 +263,7 @@ export function NovaCampanha() {
                 {channelLabel(c, t)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           {canais.data?.length === 0 && (
             <p className="text-sm text-warning-fg">
               {t("Nenhum número conectado. Conecte um em Conexões antes de criar a campanha.")}
@@ -369,20 +386,22 @@ export function NovaCampanha() {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
+              onPendente={setPendenteComAlgumaTag}
+              rotulo={t("Com alguma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
+              onPendente={setPendenteSemTags}
+              rotulo={t("Sem nenhuma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
@@ -397,9 +416,8 @@ export function NovaCampanha() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="pub-funil">{t("Com negócio no funil")}</Label>
-            <select
+            <NativeSelect
               id="pub-funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={funilDoPublico}
               onChange={(e) => {
                 setFunilDoPublico(e.target.value);
@@ -412,13 +430,12 @@ export function NovaCampanha() {
                   {f.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="pub-etapa">{t("Na etapa")}</Label>
-            <select
+            <NativeSelect
               id="pub-etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={etapaDoPublico}
               onChange={(e) => setEtapaDoPublico(e.target.value)}
               disabled={!funilDoPublico}
@@ -429,7 +446,7 @@ export function NovaCampanha() {
                   {e.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="limite">{t("Máximo de contatos nesta campanha")}</Label>
@@ -443,6 +460,12 @@ export function NovaCampanha() {
             />
           </div>
         </div>
+        <AvisoDeEtiquetasDesconhecidas
+          comAlgumaTag={comAlgumaTag}
+          semTags={semTags}
+          comAlgumaTagPendente={pendenteComAlgumaTag}
+          semTagsPendente={pendenteSemTags}
+        />
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
@@ -534,9 +557,8 @@ export function NovaCampanha() {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="funil">{t("Vira card no funil")}</Label>
-            <select
+            <NativeSelect
               id="funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={funil}
               onChange={(e) => {
                 setFunil(e.target.value);
@@ -549,13 +571,12 @@ export function NovaCampanha() {
                   {f.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="space-y-2">
             <Label htmlFor="etapa">{t("Na etapa")}</Label>
-            <select
+            <NativeSelect
               id="etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
               value={etapa}
               onChange={(e) => setEtapa(e.target.value)}
               disabled={!funil}
@@ -568,14 +589,13 @@ export function NovaCampanha() {
                     {e.name}
                   </option>
                 ))}
-            </select>
+            </NativeSelect>
           </div>
         </div>
         <div className="space-y-2">
           <Label htmlFor="agente">{t("Quem atende a resposta")}</Label>
-          <select
+          <NativeSelect
             id="agente"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
             value={agente}
             onChange={(e) => setAgente(e.target.value)}
           >
@@ -585,7 +605,7 @@ export function NovaCampanha() {
                 {a.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           <p className="text-sm text-muted-foreground">
             {t("Vale só para conversas que nascem desta campanha: quem já falava com você continua com quem o atendia. Quem aborda precisa saber dizer de onde veio o contato — essa resposta tem de estar no material do agente escolhido.")}
           </p>
@@ -611,6 +631,19 @@ export function NovaCampanha() {
             />
           </div>
           <div className="space-y-2">
+            <Label htmlFor="intervalo-max">{t("Intervalo máximo (segundos, opcional)")}</Label>
+            <Input
+              id="intervalo-max"
+              type="number"
+              min={1}
+              value={intervaloMax}
+              onChange={(e) => setIntervaloMax(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              {t("Com o máximo, cada envio espera um tempo entre o mínimo e o máximo, para a lista não sair em ritmo de metrônomo. Em branco, a espera é sempre o mínimo.")}
+            </p>
+          </div>
+          <div className="space-y-2">
             <Label htmlFor="teto">{t("Máximo por dia")}</Label>
             <Input
               id="teto"
@@ -630,28 +663,7 @@ export function NovaCampanha() {
               onChange={(e) => setTetoHorario(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="janela-inicio">{t("Enviar só a partir das (hora)")}</Label>
-            <Input
-              id="janela-inicio"
-              type="number"
-              min={0}
-              max={23}
-              value={janelaInicio}
-              onChange={(e) => setJanelaInicio(e.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="janela-fim">{t("Parar de enviar às (hora)")}</Label>
-            <Input
-              id="janela-fim"
-              type="number"
-              min={1}
-              max={24}
-              value={janelaFim}
-              onChange={(e) => setJanelaFim(e.target.value)}
-            />
-          </div>
+          <JanelaDeEnvio prefixo="janela" valor={janela} onChange={setJanela} />
         </div>
       </Card>
 
@@ -672,11 +684,4 @@ export function NovaCampanha() {
       </div>
     </div>
   );
-}
-
-function listar(bruto: string): string[] {
-  return bruto
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 }

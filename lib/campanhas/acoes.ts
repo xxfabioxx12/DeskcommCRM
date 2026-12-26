@@ -24,13 +24,18 @@ import { logger } from "@/lib/logger";
 
 import { baseLegalValida, motivoParaExcluir, recusouMarketing } from "./elegibilidade";
 import { ehStatusDaCampanha, podeTransitar } from "./maquina-de-estados";
+import {
+  conteudoDeEnvioDaCampanha,
+  lerMidiaDaCampanha,
+  prepararMidiaDaCampanha,
+} from "./midia";
 import { prepararCampanha } from "./preparacao";
 import { problemaNoTexto } from "./valores-do-contexto";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { camposDoDestinatario } from "./consulta-de-audiencia";
 import { renderizar } from "./renderizador";
 import { conferirConteudoDaCampanha, conteudoDaLinha, type DefinicaoDaCampanha } from "./conferir-template";
-import { lerPoolExtra } from "./pool-de-numeros";
+import { gravarPool, lerPoolExtra } from "./pool-de-numeros";
 import { resolverSlots, textoDasExpressoes } from "./template-da-campanha";
 import {
   TEXTO_DA_FALHA_DA_CAMPANHA,
@@ -47,6 +52,7 @@ export interface CampanhaCarregada {
   channel_session_id: string;
   pipeline_id?: string | null;
   stage_id?: string | null;
+  agent_id?: string | null;
   midia_storage_path?: string | null;
   message_body: string | null;
   base_legal: string;
@@ -56,6 +62,7 @@ export interface CampanhaCarregada {
   content_version: number;
   scheduled_at: string | null;
   intervalo_segundos: number | null;
+  intervalo_max_segundos: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
   teto_diario: number | null;
@@ -90,7 +97,7 @@ const COLUNAS =
   "id, organization_id, name, status, channel_session_id, message_body, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, scheduled_at, description, " +
   "pipeline_id, stage_id, agent_id, midia_storage_path, " +
-  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
+  "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, template_name, template_language, template_contract_hash, template_slot_map, failure_code, " +
   "duplicated_from_campaign_id";
 
@@ -503,10 +510,14 @@ export async function duplicarAcao(
       template_language: c.template_language ?? null,
       template_contract_hash: c.template_contract_hash ?? null,
       template_slot_map: c.template_slot_map ?? {},
+      pipeline_id: c.pipeline_id,
+      stage_id: c.stage_id,
+      agent_id: c.agent_id,
       base_legal: c.base_legal,
       lia_ref: c.lia_ref,
       audience_filter: c.audience_filter,
       intervalo_segundos: c.intervalo_segundos,
+      intervalo_max_segundos: c.intervalo_max_segundos,
       janela_inicio_hora: c.janela_inicio_hora,
       janela_fim_hora: c.janela_fim_hora,
       teto_diario: c.teto_diario,
@@ -529,7 +540,30 @@ export async function duplicarAcao(
       status: 422,
     };
   }
-  return { ok: true, id: (data as { id: string }).id };
+  const novoId = (data as { id: string }).id;
+  if (c.channel_session_id !== null) {
+    // Mesmo critério da criação (`app/api/v1/campaigns/route.ts`): falha no
+    // pool extra não derruba a cópia (a campanha já existe com o principal),
+    // mas deixa rastro estruturado no log.
+    try {
+      const extras = await lerPoolExtra(admin, c.organization_id, c.id);
+      if (extras.length > 0) {
+        await gravarPool(admin, {
+          organizationId: c.organization_id,
+          campanhaId: novoId,
+          principal: c.channel_session_id,
+          extras,
+        });
+      }
+    } catch (erro) {
+      logger.warn("[campanha] cópia criada sem o pool extra de números", {
+        campanha_origem: c.id,
+        campanha_copia: novoId,
+        erro: erro instanceof Error ? erro.message : String(erro),
+      });
+    }
+  }
+  return { ok: true, id: novoId };
 }
 
 /**

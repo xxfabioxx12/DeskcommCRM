@@ -33,16 +33,32 @@ function err(
 export async function listCompaniesHandler(
   supabase: SB,
   ctx: HandlerCtx,
-  opts: { search?: string; limit?: number } = {},
+  opts: {
+    search?: string;
+    limit?: number;
+    pagina?: { page: number; order_by: string; order_dir: "asc" | "desc" };
+  } = {},
 ) {
   const limit = Math.min(opts.limit ?? 50, 100);
   let q = supabase
     .from("companies")
-    .select(SELECT)
-    .eq("organization_id", ctx.organization_id)
-    .order("updated_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(limit + 1);
+    .select(SELECT, opts.pagina ? { count: "exact" } : undefined)
+    .eq("organization_id", ctx.organization_id);
+  if (opts.pagina) {
+    const inicio = (opts.pagina.page - 1) * limit;
+    q = q
+      .order(opts.pagina.order_by, {
+        ascending: opts.pagina.order_dir === "asc",
+        nullsFirst: false,
+      })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + limit - 1);
+  } else {
+    q = q
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(limit + 1);
+  }
 
   if (opts.search?.trim()) {
     const s = `%${opts.search.trim()}%`;
@@ -51,13 +67,33 @@ export async function listCompaniesHandler(
     );
   }
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
+  if (opts.pagina && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("companies")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization_id);
+    if (opts.search?.trim()) {
+      const s = `%${opts.search.trim()}%`;
+      contagem = contagem.or(
+        `trade_name.ilike.${s},legal_name.ilike.${s},cnpj.ilike.${s},normalized_cnpj.ilike.${s}`,
+      );
+    }
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      err(ctx, 500, "internal_error", falha?.message ?? "Falha ao contar registros.");
+    return { companies: [], total, has_more: false };
+  }
   if (error) err(ctx, 500, "internal_error", error.message);
 
   const rows = data ?? [];
+  if (opts.pagina) {
+    const total = count ?? 0;
+    return { companies: rows, has_more: opts.pagina.page * limit < total, total };
+  }
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
-  return { companies: page, has_more: hasMore };
+  return { companies: page, has_more: hasMore, total: undefined };
 }
 
 /**
@@ -124,7 +160,22 @@ export async function getCompanyHandler(supabase: SB, ctx: HandlerCtx, id: strin
     contacts = cts ?? [];
   }
 
-  return { company: data, people: links, contacts };
+  // Contatos ligados DIRETO à empresa (`contacts.company_id`: prospecção e
+  // "Transformar em empresa"). Quem já aparece sob uma pessoa daqui não se repete.
+  // Anonimizado e pessoal ficam de fora, como no card do funil e na lista.
+  const { data: diretos } = await supabase
+    .from("contacts")
+    .select("id, person_id, phone_number, display_name, name, email, is_blocked")
+    .eq("organization_id", ctx.organization_id)
+    .eq("company_id", id)
+    .eq("is_anonymized", false)
+    .eq("is_personal", false)
+    .is("is_merged_into", null);
+  const direct_contacts = (diretos ?? []).filter(
+    (c) => !c.person_id || !personIds.includes(c.person_id as string),
+  );
+
+  return { company: data, people: links, contacts, direct_contacts };
 }
 
 export async function createCompanyHandler(
@@ -206,21 +257,46 @@ export async function patchCompanyHandler(
     if (k === "enrich" || k === "cnpj") continue;
     if (v !== undefined) patch[k] = v === "" ? null : v;
   }
+  let anterior: { cnpj: string | null; normalized_cnpj: string | null } | undefined;
   if (body.cnpj !== undefined) {
     const normalized = body.cnpj ? normalizeCnpj(body.cnpj) : null;
     if (body.cnpj && !normalized) err(ctx, 422, "validation_failed", MENSAGEM_DE_CNPJ_INVALIDO);
+    const { data, error } = await supabase
+      .from("companies")
+      .select("cnpj, normalized_cnpj")
+      .eq("organization_id", ctx.organization_id)
+      .eq("id", id)
+      .maybeSingle();
+    if (error) err(ctx, 500, "internal_error", error.message);
+    if (!data) err(ctx, 404, "not_found", "Empresa não encontrada.");
+    anterior = data;
     patch.cnpj = normalized ? formatCnpj(normalized) : null;
     patch.normalized_cnpj = normalized;
+    if (data.normalized_cnpj !== normalized || (normalized === null && data.cnpj !== null)) {
+      patch.enrichment_status = "pending";
+      patch.enrichment_error = null;
+      patch.enriched_at = null;
+      patch.brasilapi_raw = null;
+    }
   }
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("companies")
     .update(patch)
     .eq("organization_id", ctx.organization_id)
-    .eq("id", id)
-    .select(SELECT)
-    .maybeSingle();
+    .eq("id", id);
+  if (anterior) {
+    // A competing document edit must not invalidate the enrichment reset decision.
+    if (anterior.normalized_cnpj == null) {
+      query = query.is("normalized_cnpj", null);
+      query = anterior.cnpj == null ? query.is("cnpj", null) : query.eq("cnpj", anterior.cnpj);
+    } else {
+      query = query.eq("normalized_cnpj", anterior.normalized_cnpj);
+    }
+  }
+  const { data, error } = await query.select(SELECT).maybeSingle();
   if (error) err(ctx, 500, "internal_error", error.message);
+  if (!data && anterior) err(ctx, 409, "conflict", "A configuração mudou. Recarregue a página e tente novamente.");
   if (!data) err(ctx, 404, "not_found", "Empresa não encontrada.");
 
   await audit({

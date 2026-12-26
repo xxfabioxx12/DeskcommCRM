@@ -136,6 +136,8 @@ export async function preverAudiencia(
     campanhaId?: string;
     /** Campanha por template: o mapa slot → expressão, resolvido por pessoa. */
     slotMap?: Readonly<Record<string, string>> | null;
+    /** Quem pede não é pessoa: a amostra não nomeia contato pessoal. As contagens não mudam. */
+    amostraSemPessoal?: boolean;
   },
 ): Promise<
   ResumoDoSnapshot & {
@@ -158,7 +160,10 @@ export async function preverAudiencia(
     truncado,
     // Amostra curta: a tela mostra "quem" para o operador reconhecer a lista,
     // não para ele conferir 500 nomes numa página.
-    amostra: linhas.slice(0, 20).map((l) => ({ nome: l.candidato.nome, motivo: l.motivo })),
+    amostra: linhas
+      .filter((l) => !(entrada.amostraSemPessoal && l.candidato.pessoal))
+      .slice(0, 20)
+      .map((l) => ({ nome: l.candidato.nome, motivo: l.motivo })),
     exemplo: valores
       ? Object.fromEntries(Object.entries(valores).map(([chave, valor]) => [chave, semBlindagem(valor)]))
       : null,

@@ -15,6 +15,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 import { exigirConversaDoSetor } from "@/lib/inbox/recorte-do-setor";
@@ -45,6 +46,13 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     const teto = await tetoDeEscritaDoToken(authz, "conversations", requestId);
     if (teto) return teto;
     const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");
+    const foraDoAlcance = await conversaForaDoAlcance(
+      authz.supabase,
+      { organizationId: authz.organizationId, actor: authz.actor },
+      id,
+      { requestId, t },
+    );
+    if (foraDoAlcance) return foraDoAlcance;
     return responderRetention(authz.supabase, authz.organizationId, id, requestId, t);
   }
 
@@ -78,6 +86,13 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   });
   if (foraDoSetor) return foraDoSetor;
 
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: activeOrg.orgId, actor: { type: "user", id: user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   return responderRetention(supabase, activeOrg.orgId, id, requestId, t);
 }
 

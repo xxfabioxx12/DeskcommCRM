@@ -127,8 +127,8 @@ export const REGISTRO_DE_IDIOMAS = [
     tagBcp47: "tr",
     subtagsDoNavegador: ["tr"],
     // O primeiro idioma com catálogo completo (`lib/i18n/traducoes/tr.json`).
-    // Entra em construção, como o chinês (doc de decisão 198): aparece quando
-    // houver a carga por idioma e a régua de telas principais (fatia 5).
+    // Entra em construção, como o chinês (doc de decisão 198). A carga por
+    // idioma e a régua de telas principais já existem; falta a promoção.
     nivel: "em_construcao",
     mantenedor: "Agenterix (@nusretbayindir-stack)",
   },
@@ -144,6 +144,22 @@ export const REGISTRO_DE_IDIOMAS = [
     mantenedor: null,
   },
   {
+    codigo: "uk",
+    nomeNativo: "Українська",
+    rotuloCurto: "UK",
+    // `uk` e não `uk-UA`, pela mesma razão do `es` e do `fr`: o público é a
+    // língua inteira, e com a tag pura o navegador resolve pela região de quem lê.
+    tagBcp47: "uk",
+    subtagsDoNavegador: ["uk"],
+    // Em construção: o catálogo `lib/i18n/traducoes/uk.json` existe e é medido,
+    // mas nada aparece para ninguém até a régua de telas principais passar.
+    // Promover é mudar esta linha (e registrar o `Locale` de data em `datas.ts`).
+    nivel: "em_construcao",
+    // `null` até alguém assumir a manutenção do vocabulário; o nome não entra
+    // numa promessa sem o consentimento de quem vai cumpri-la.
+    mantenedor: null,
+  },
+  {
     codigo: "fr",
     nomeNativo: "Français",
     rotuloCurto: "FR",
@@ -152,9 +168,9 @@ export const REGISTRO_DE_IDIOMAS = [
     tagBcp47: "fr",
     subtagsDoNavegador: ["fr"],
     // Catálogo em `lib/i18n/traducoes/fr.json`, traduzido na ordem das telas
-    // do menu lateral; glossário em `docs/i18n/fr-glossaire.md`. Aparece quando
-    // atingir a régua de telas principais.
-    nivel: "em_construcao",
+    // do menu lateral; glossário em `docs/i18n/fr-glossaire.md`. Aparece com a
+    // régua de telas principais medida; o que falta cai no português.
+    nivel: "telas_principais",
     mantenedor: null,
   },
   {

@@ -10,8 +10,9 @@
  * O que a tela e o agente NÃO compartilham é o alcance: `conversations` tem RLS
  * por atendente, e esta lista devolve nome e telefone do contato. Por isso o
  * conjunto de conversas visíveis é resolvido ANTES, com o cliente de SESSÃO — é
- * a policy do banco que responde, não uma cópia da regra aqui —, e a divergência
- * vai declarada no argumento `visiveisPara` (o agente passa `"todas"`).
+ * a policy do banco que responde, não uma cópia da regra aqui — e entregue no
+ * argumento `visiveisPara`. O agente não tem sessão: o alcance dele é a organização,
+ * menos o que é de contato pessoal, e durante um turno só o contato da conversa.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -109,24 +110,24 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
     const canal = parsed.data.channel_session_id;
     const canais = canal ? (doSetor && !doSetor.includes(canal) ? [] : [canal]) : doSetor;
-    // Token: admin é org-wide por desenho (o mesmo que a RLS devolveria), então
-    // o recorte é "todas" (ou só os números pedidos); a organização continua
-    // filtrada em toda consulta. Sessão: RLS + recorte do setor do atendente.
+    // Token: admin é org-wide por desenho, menos o contato pessoal de alguém.
+    // Sessão: RLS + recorte do setor do atendente. O universo acompanha a aba:
+    // na de abertos, só as conversas dos casos abertos entram no recorte (#5255).
     const estado = ESTADO_DO_STATUS[parsed.data.status];
     const universo = estado === "fechados" ? "fechados" : "abertos";
-    const visiveisPara: ConversasVisiveis =
-      authz.via === "token"
-        ? canais
-          ? await conversasVisiveisDosCasos(authz.supabase, org.orgId, { canais, estado: universo })
-          : "todas"
-        : await conversasVisiveisDosCasos(authz.supabase, org.orgId, {
-            estado: universo,
-            filtroDoSetor: await filtroDoSetorPara(org.orgId, authz.actor.id),
-            canais,
-          });
+    const visiveisPara: ConversasVisiveis = await conversasVisiveisDosCasos(
+      authz.supabase,
+      org.orgId,
+      authz.actor,
+      {
+        estado: universo,
+        canais,
+        filtroDoSetor: authz.via === "token" ? null : await filtroDoSetorPara(org.orgId, authz.actor.id),
+      },
+    );
     const admin = createAdminClient();
     const { chamados, abertos, aguardando } = await listarChamados(admin, org.orgId, {
-      estado: ESTADO_DO_STATUS[parsed.data.status],
+      estado,
       visiveisPara,
       contatoSeparado: authz.via === "token",
     });

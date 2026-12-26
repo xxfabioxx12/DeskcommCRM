@@ -1,11 +1,18 @@
 import { type NextRequest } from "next/server";
+import { parametrosDaPagina } from "@/lib/crm-b2b/paginacao-lista";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { audit } from "@/lib/audit";
 import { processCompaniesPeopleImport } from "@/lib/crm-b2b/import-process";
-import { previaDaImportacao, totaisDaPrevia, type LinhaClassificada } from "@/lib/crm-b2b/import-previa";
+import {
+  previaDaImportacao,
+  totaisDaPrevia,
+  type LinhaClassificada,
+} from "@/lib/crm-b2b/import-previa";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
+import { linhasDeContatoPessoal, loteSemAsLinhas } from "@/lib/crm-b2b/linhas-de-contato-pessoal";
 import { definirCarteiraDoLote } from "@/lib/crm-b2b/import-carteira";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { donoDaImportacaoSchema, importColumnMappingSchema } from "@/lib/crm-b2b/schemas";
@@ -71,16 +78,61 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   try {
     const supabase = authz.supabase;
-    const { data, error } = await supabase
+    const pagina = parametrosDaPagina(
+      req.nextUrl.searchParams,
+      ["created_at", "filename", "status"],
+      "created_at",
+      "desc",
+    );
+    let consulta = supabase
       .from("import_batches")
       .select(
-        "id, filename, status, kind, total_rows, processed_rows, successful_rows, failed_rows, conflict_rows, created_by, created_at, completed_at",
+        "id, filename, status, kind, total_rows, processed_rows, successful_rows, failed_rows, conflict_rows, created_by, created_at, completed_at, undone_at",
+        pagina ? { count: "exact" } : undefined,
       )
-      .eq("organization_id", authz.organizationId)
-      .order("created_at", { ascending: false })
-      .limit(50);
+      .eq("organization_id", authz.organizationId);
+    if (pagina) {
+      const inicio = (pagina.page - 1) * pagina.limit;
+      consulta = consulta
+        .order(pagina.order_by, { ascending: pagina.order_dir === "asc", nullsFirst: false })
+        .order("id", { ascending: true })
+        .range(inicio, inicio + pagina.limit - 1);
+    } else {
+      consulta = consulta.order("created_at", { ascending: false }).limit(50);
+    }
+    const { data, error, count } = await consulta;
+    if (pagina && error?.code === "PGRST103") {
+      const { count: total, error: falha } = await supabase
+        .from("import_batches")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", authz.organizationId);
+      if (falha || total === null)
+        return fail("internal_error", falha?.message ?? "Falha ao contar importações.", 500, {
+          requestId,
+        });
+      return ok([], {
+        requestId,
+        meta: { total, page: pagina.page, page_size: pagina.limit, has_more: false },
+      });
+    }
     if (error) return fail("internal_error", error.message, 500, { requestId });
-    return ok(data ?? [], { requestId });
+    const lotes = data ?? [];
+    // Token não lê linha de contato pessoal, e a contagem do lote é a das linhas que ele lê.
+    const fora =
+      authz.via === "token" ? await linhasDeContatoPessoal(authz.organizationId, lotes.map((l) => l.id)) : [];
+    return ok(lotes.map((lote) => loteSemAsLinhas(lote, fora)), {
+      requestId,
+      ...(pagina
+        ? {
+            meta: {
+              total: count ?? 0,
+              page: pagina.page,
+              page_size: pagina.limit,
+              has_more: pagina.page * pagina.limit < (count ?? 0),
+            },
+          }
+        : {}),
+    });
   } catch (e) {
     return handleRouteError(e, requestId);
   }
@@ -120,12 +172,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     const nome = file.name ?? "import.csv";
     if (!isCsvFilename(nome) && !isXlsxFilename(nome)) {
-      return fail(
-        "validation_failed",
-        "Formato não suportado — envie .csv ou .xlsx.",
-        422,
-        { requestId },
-      );
+      return fail("validation_failed", "Formato não suportado — envie .csv ou .xlsx.", 422, {
+        requestId,
+      });
     }
     if (file.size > IMPORT_MAX_BYTES) {
       return fail("validation_failed", "Arquivo grande demais.", 422, { requestId });
@@ -188,7 +237,9 @@ export async function POST(req: NextRequest): Promise<Response> {
         .in("role", ["agent", "manager", "admin"])
         .maybeSingle();
       if (membroErr) {
-        return fail("internal_error", "Não foi possível conferir o dono escolhido.", 500, { requestId });
+        return fail("internal_error", "Não foi possível conferir o dono escolhido.", 500, {
+          requestId,
+        });
       }
       if (!membro) {
         return fail(
@@ -207,16 +258,28 @@ export async function POST(req: NextRequest): Promise<Response> {
       mapping,
     });
     if (form.get("previa") === "true") {
+      // Para o token, a linha que já existe em contato pessoal sai sem o nome dele e sem o de quem o tem.
+      const pessoais =
+        authz.via === "token"
+          ? await pessoaisEntre(
+              authz.organizationId,
+              "contacts",
+              classificadas.map((l) => (l.existente?.tipo === "contato" ? l.existente.id : null)),
+            )
+          : null;
+      const visiveis = classificadas.map((l) =>
+        l.existente && pessoais?.has(l.existente.id) ? { ...l, existente: undefined } : l,
+      );
       const donos = await nomesDosAtendentes(
         authz.organizationId,
-        classificadas.map((l) => l.existente?.donoId),
+        visiveis.map((l) => l.existente?.donoId),
       );
       return ok(
         {
           previa: totaisDaPrevia(classificadas),
           headers: parsed.sheet.headers,
           suggested_mapping: suggestColumnMapping(parsed.sheet.headers),
-          linhas_fora: linhasDeFora(classificadas, parsed.sheet, donos),
+          linhas_fora: linhasDeFora(visiveis, parsed.sheet, donos),
         },
         { requestId },
       );
@@ -273,7 +336,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       resourceType: "import_batches",
       resourceId: batch.id,
       requestId,
-      metadata: { ...summary, ...(carteira ? { carteira_dono: donoId, carteira } : {}) } as unknown as Record<string, unknown>,
+      metadata: {
+        ...summary,
+        ...(carteira ? { carteira_dono: donoId, carteira } : {}),
+      } as unknown as Record<string, unknown>,
     });
 
     return ok(

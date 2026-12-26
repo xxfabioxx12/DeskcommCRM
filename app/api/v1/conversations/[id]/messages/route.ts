@@ -102,7 +102,6 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     requestId,
     { type: "user", id: user.id },
     authUser.idioma,
-    true,
   );
 }
 
@@ -114,7 +113,6 @@ async function responderMensagens(
   requestId: string,
   actor: Actor,
   idioma: Idioma | undefined,
-  confirmarConversa = false,
 ): Promise<Response> {
   const t = (texto: string) => traduzir(texto, idioma ?? "pt-BR");
 
@@ -141,7 +139,7 @@ async function responderMensagens(
       },
       conversationId,
       qsParsed.data,
-      confirmarConversa ? { confirmarConversa } : undefined,
+      { confirmarConversa: true },
     );
     // #4031 — O NOME DE QUEM DA EQUIPE ENVIOU, no payload.
     //

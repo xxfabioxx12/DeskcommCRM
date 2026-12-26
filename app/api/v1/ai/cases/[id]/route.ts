@@ -55,16 +55,13 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
     // organização inteira. Quem devolve o 404 é `lerChamado`, com o conjunto
     // vazio: assim o gate tem um dono só, o mesmo `in (conversation_id)` que a
     // lista usa, em vez de uma segunda decisão escrita aqui.
-    // Token: admin é org-wide por desenho; a existência do caso na organização
-    // continua sendo conferida por `lerChamado` (filtra organization_id e id).
+    // Token: admin é org-wide por desenho, menos o contato pessoal de alguém; a
+    // existência do caso na organização é conferida por `lerChamado`.
     // Cópia NODZ: na sessão, o recorte do setor do atendente entra no mesmo conjunto.
-    const visiveisPara: ConversasVisiveis =
-      authz.via === "token"
-        ? "todas"
-        : await conversasVisiveisDosCasos(authz.supabase, org.orgId, {
-            caseId: id,
-            filtroDoSetor: await filtroDoSetorEstrito(org.orgId, authz.actor.id),
-          });
+    const visiveisPara: ConversasVisiveis = await conversasVisiveisDosCasos(authz.supabase, org.orgId, authz.actor, {
+      caseId: id,
+      filtroDoSetor: authz.via === "token" ? null : await filtroDoSetorEstrito(org.orgId, authz.actor.id),
+    });
     chamado = await lerChamado(createAdminClient(), org.orgId, id, {
       visiveisPara,
       contatoSeparado: authz.via === "token",

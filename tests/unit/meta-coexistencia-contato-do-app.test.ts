@@ -347,7 +347,7 @@ describe("a rota do webhook oficial entrega o contato do app à ingestão", () =
     );
     const res = await POST(
       {
-        text: async () => cru,
+        body: new Response(cru).body,
         headers: new Headers({
           "x-hub-signature-256": `sha256=${createHmac("sha256", segredo).update(cru, "utf8").digest("hex")}`,
         }),
@@ -408,7 +408,7 @@ describe("contato do app sem assinatura válida não chega à ingestão", () => 
 
       const { POST } = await import("@/app/api/v1/webhooks/meta/[token]/route");
       const res = await POST(
-        { text: async () => cru, headers: new Headers(headers) } as never,
+        { body: new Response(cru).body, headers: new Headers(headers) } as never,
         { params: Promise.resolve({ token: "t" }) } as never,
       );
 

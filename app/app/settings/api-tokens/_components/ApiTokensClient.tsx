@@ -1,7 +1,8 @@
 "use client";
 
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Paginacao } from "@/components/ui/paginacao";
 import { toast } from "sonner";
 
 import {
@@ -57,7 +58,7 @@ const SCOPES: { id: string; label: string }[] = [
   {
     id: "role:admin",
     label:
-      "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)",
+      "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)",
   },
   // #2052 / PR #2194: configurar o agente é escopo PRÓPRIO, nunca `mcp:*`. Um
   // token já emitido não ganha este poder na atualização: só quem cria um token
@@ -122,7 +123,19 @@ export function ApiTokensClient() {
   const [expiresInDays, setExpiresInDays] = useState<string>("");
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
 
-  const tokens = data?.data ?? [];
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [ordemNome, setOrdemNome] = useState<"original" | "asc" | "desc">("original");
+  const tokens = useMemo(() => {
+    const lista = data?.data ?? [];
+    if (ordemNome === "original") return lista;
+    return [...lista].sort((a, b) => {
+      const comparacao = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+      return ordemNome === "asc" ? comparacao : -comparacao;
+    });
+  }, [data, ordemNome]);
+  const paginaAtual = Math.min(pagina, Math.max(1, Math.ceil(tokens.length / tamanho)));
+  const tokensVisiveis = tokens.slice((paginaAtual - 1) * tamanho, paginaAtual * tamanho);
 
   const onCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,7 +180,25 @@ export function ApiTokensClient() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t("Nome")}</TableHead>
+                <TableHead
+                  aria-sort={
+                    ordemNome === "original"
+                      ? "none"
+                      : ordemNome === "asc"
+                        ? "ascending"
+                        : "descending"
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrdemNome(ordemNome === "asc" ? "desc" : "asc");
+                      setPagina(1);
+                    }}
+                  >
+                    {t("Nome")} {ordemNome === "asc" ? "↑" : ordemNome === "desc" ? "↓" : "↕"}
+                  </button>
+                </TableHead>
                 <TableHead>{t("Prefixo")}</TableHead>
                 <TableHead>{t("Escopos")}</TableHead>
                 <TableHead>{t("Status")}</TableHead>
@@ -176,7 +207,7 @@ export function ApiTokensClient() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tokens.map((tok) => (
+              {tokensVisiveis.map((tok) => (
                 <TableRow key={tok.id}>
                   <TableCell className="font-medium">
                     {tok.module_slug ? (
@@ -238,6 +269,20 @@ export function ApiTokensClient() {
               ))}
             </TableBody>
           </Table>
+          {tokens.length > 20 && (
+            <Paginacao
+              pagina={paginaAtual}
+              totalDePaginas={Math.max(1, Math.ceil(tokens.length / tamanho))}
+              total={tokens.length}
+              tamanho={tamanho}
+              onPagina={setPagina}
+              onTamanho={(n) => {
+                setTamanho(n);
+                setPagina(1);
+              }}
+              className="p-3"
+            />
+          )}
         </div>
       )}
 
