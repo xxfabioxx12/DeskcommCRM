@@ -188,10 +188,11 @@ describe("medição da folga (pergunta de aceite da issue #1341)", () => {
   // Fabio e o menu passou a 16 itens (folga -1 a 1280x900). Quem precisa de menu
   // curto esconde áreas por vínculo em Equipe › Interface.
   // Fork: +Painel da barbearia (capacidade; sem a lista de capacidades, a porta conta).
-  it("hoje: 17 itens no menu lateral (fork: +Painel do setor, +Painel da barbearia)", () => {
-    expect(itensNoMenuLateral(INTERFACE_COMPLETA)).toBe(17);
+  // Fork (26/12/2026): +Links, o painel de links com rodízio.
+  it("hoje: 18 itens no menu lateral (fork: +Painel do setor, +Painel da barbearia, +Links)", () => {
+    expect(itensNoMenuLateral(INTERFACE_COMPLETA)).toBe(18);
     // `undefined` é o caminho de quem não tem escolha nenhuma gravada
-    expect(itensNoMenuLateral(undefined)).toBe(17);
+    expect(itensNoMenuLateral(undefined)).toBe(18);
   });
 
   /**
@@ -199,8 +200,8 @@ describe("medição da folga (pergunta de aceite da issue #1341)", () => {
    * A escolha da empresa é interseção, então o menu só ENCOLHE — a mudança não
    * tem como empurrar o instrumento de tela para o vermelho.
    */
-  it("configuração COMPLETA (ninguém escolheu): 17 itens — igual a hoje", () => {
-    expect(itensNoMenuLateral(combinarInterfaces(completa, completa))).toBe(17);
+  it("configuração COMPLETA (ninguém escolheu): 18 itens — igual a hoje", () => {
+    expect(itensNoMenuLateral(combinarInterfaces(completa, completa))).toBe(18);
   });
 
   it("configuração SIMPLIFICADA (empresa escolhe o preset): 6 itens, folga 9", () => {
