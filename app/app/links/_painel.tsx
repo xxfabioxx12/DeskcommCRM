@@ -21,6 +21,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { mensagemComRef } from "@/lib/plataformas-de-anuncio/rastreio/contrato";
+import { lerAvulsos } from "@/lib/plataformas-de-anuncio/rastreio/telefone-avulso";
 import type {
   LinkComRodizio,
   MetricasRodizio,
@@ -64,16 +65,6 @@ const paraSlug = (v: string, aparar = true) => {
   return aparar ? s.replace(/-+$/, "") : s;
 };
 
-/** Um telefone por linha (ou vírgula). Sem código do país, com DDD, é do Brasil. */
-function lerAvulsos(texto: string): string[] {
-  const lidos = texto
-    .split(/[\n,;]+/)
-    .map((v) => v.replace(/\D/g, ""))
-    .filter(Boolean)
-    .map((d) => (d.length === 10 || d.length === 11 ? `55${d}` : d));
-  return [...new Set(lidos)];
-}
-
 function nomeDoNumero(n: NumeroDoPainel | undefined): string {
   if (!n) return "Número removido";
   const final = n.phone_number?.replace(/\D/g, "").slice(-4);
@@ -85,6 +76,7 @@ export function PainelDeLinks({
   links,
   metricas,
   numeros,
+  numerosIndisponiveis,
   periodo,
   podeEditar,
   idioma,
@@ -92,6 +84,8 @@ export function PainelDeLinks({
   links: LinkComRodizio[] | null;
   metricas: MetricasRodizio[] | null;
   numeros: NumeroDoPainel[];
+  /** A leitura falhou: editar sem a lista apagaria os números do link. */
+  numerosIndisponiveis: boolean;
   periodo: Periodo;
   podeEditar: boolean;
   idioma: Idioma;
@@ -108,6 +102,7 @@ export function PainelDeLinks({
   const router = useRouter();
   const [form, setForm] = useState<RodizioInput | null>(null);
   const [avulsosTexto, setAvulsosTexto] = useState("");
+  const [arquivados, setArquivados] = useState(0);
   const [slugTocado, setSlugTocado] = useState(false);
   const [setorFiltro, setSetorFiltro] = useState("todos");
   const [pending, start] = useTransition();
@@ -134,7 +129,12 @@ export function PainelDeLinks({
     else toast.error(t("Não foi possível copiar — selecione e copie manualmente."));
   }
 
+  const avulsosLidos = lerAvulsos(avulsosTexto);
+
   function editar(l: LinkComRodizio) {
+    // Número arquivado some da tela e travaria o salvar: sai da fila na edição, com aviso.
+    const vivos = l.numeros.filter((id) => numeros.some((n) => n.id === id));
+    setArquivados(l.numeros.length - vivos.length);
     setSlugTocado(true);
     setAvulsosTexto(l.avulsos.map((a) => `+${a}`).join("\n"));
     setForm({
@@ -143,8 +143,7 @@ export function PainelDeLinks({
       slug: l.slug,
       setor: l.setor,
       destino_url: l.destino_url,
-      // Número arquivado some da tela e travaria o salvar: sai da fila na edição.
-      numeros: l.numeros.filter((id) => numeros.some((n) => n.id === id)),
+      numeros: vivos,
       avulsos: l.avulsos,
       pular_caidos: l.pular_caidos,
       lote: l.lote,
@@ -176,12 +175,16 @@ export function PainelDeLinks({
 
   function salvar() {
     if (!form) return;
+    if (avulsosLidos.invalidos.length > 0) {
+      toast.error(`${t("Confira estes números, com DDD")}: ${avulsosLidos.invalidos.join(", ")}`);
+      return;
+    }
     start(async () => {
       try {
         const r = await salvarLinkComRodizio({
           ...form,
           slug: paraSlug(form.slug),
-          avulsos: lerAvulsos(avulsosTexto),
+          avulsos: avulsosLidos.numeros,
           destino_url: form.destino_url?.trim() ?? null,
         });
         if (!r.ok) {
@@ -252,6 +255,7 @@ export function PainelDeLinks({
               onClick={() => {
                 setSlugTocado(false);
                 setAvulsosTexto("");
+                setArquivados(0);
                 setForm(VAZIO);
               }}
             >
@@ -264,6 +268,13 @@ export function PainelDeLinks({
       {links === null && (
         <p role="alert">
           {t("Não foi possível ler os links. Atualize a página para tentar novamente.")}
+        </p>
+      )}
+      {numerosIndisponiveis && (
+        <p role="alert">
+          {t(
+            "Não foi possível ler os números do CRM, então a edição está travada. Atualize a página.",
+          )}
         </p>
       )}
       {metricas === null && links !== null && (
@@ -386,7 +397,7 @@ export function PainelDeLinks({
           <DialogHeader>
             <DialogTitle>{t(form?.id ? "Editar link" : "Novo link")}</DialogTitle>
             <DialogDescription>
-              {t("O endereço do link continua o mesmo quando você troca os números ou o destino.")}
+              {t("Depois de criado, o endereço do link não muda. Os números e o destino, sim.")}
             </DialogDescription>
           </DialogHeader>
           {form && (
@@ -419,6 +430,8 @@ export function PainelDeLinks({
                 <Input
                   id="rodizio-slug"
                   required
+                  readOnly={Boolean(form.id)}
+                  className={form.id ? "bg-muted text-muted-foreground" : undefined}
                   pattern="[a-z0-9][a-z0-9\-]{1,59}"
                   value={form.slug}
                   onChange={(e) => {
@@ -474,6 +487,14 @@ export function PainelDeLinks({
                     <legend className="text-sm font-medium">
                       {t("Números do rodízio, na ordem")} ({form.numeros.length})
                     </legend>
+                    {arquivados > 0 && (
+                      <p role="alert" className="text-xs font-medium text-error-fg">
+                        {arquivados}{" "}
+                        {t(
+                          "número(s) deste link não existem mais no CRM e vão sair da fila ao salvar.",
+                        )}
+                      </p>
+                    )}
                     {numeros.length === 0 && (
                       <p className="text-sm text-muted-foreground">
                         {t("Nenhum número conectado nesta organização.")}
@@ -537,9 +558,20 @@ export function PainelDeLinks({
                     />
                     <p className="mt-1 text-xs text-muted-foreground">
                       {t(
-                        "Um por linha, com DDD. Entram na fila depois dos marcados acima, e a conversa deles não aparece no CRM.",
+                        "Um por linha, com DDD. De outro país, comece com +. Entram na fila depois dos marcados acima, e a conversa deles não aparece no CRM.",
                       )}
                     </p>
+                    {avulsosLidos.numeros.length > 0 && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t("Vai abrir o WhatsApp de")}:{" "}
+                        {avulsosLidos.numeros.map((n) => `+${n}`).join(", ")}
+                      </p>
+                    )}
+                    {avulsosLidos.invalidos.length > 0 && (
+                      <p role="alert" className="mt-1 text-xs font-medium text-error-fg">
+                        {t("Confira estes números, com DDD")}: {avulsosLidos.invalidos.join(", ")}
+                      </p>
+                    )}
                   </div>
                   <label className="flex items-start gap-2 text-sm">
                     <input

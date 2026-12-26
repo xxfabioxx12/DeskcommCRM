@@ -270,30 +270,46 @@ export async function casarOrigemPorHorario(
       // Fork NODZ (9019): link com rodízio não tem UM número — o do núcleo é só a reserva.
       admin
         .from("ad_tracking_link_rodizio")
-        .select("link_id, numeros")
+        .select("link_id, numeros, avulsos, destino_url")
         .eq("organization_id", organizationId)
         .in("link_id", idsDosLinks),
     ]);
     if (links.error) throw new Error(links.error.message);
+    // Sem a fila, o número reserva passaria por destino do clique: na dúvida não deduz.
+    if (rodizios.error) throw new Error(rodizios.error.message);
     const numeroDaSessao = (sessao.data as { phone_number: string | null } | null)?.phone_number ?? null;
-    const filaDoLink = new Map(
-      ((rodizios.data ?? []) as Array<{ link_id: string; numeros: string[] }>).map((r) => [
-        r.link_id,
-        r.numeros,
-      ]),
+    const filas = new Map(
+      (
+        (rodizios.data ?? []) as Array<{
+          link_id: string;
+          numeros: string[];
+          avulsos: string[];
+          destino_url: string | null;
+        }>
+      ).map((r) => [r.link_id, r]),
     );
     // ponytail: o clique não guarda qual número da fila recebeu; vale "a sessão está
     // na fila do link". Gravar o número escolhido no clique pediria mexer no núcleo.
+    // Fica de fora o clique que pode ter ido para onde o CRM não vê: endereço fixo,
+    // fila com número avulso, ou fila sem este número.
+    const deduziveis = linhas.filter((c) => {
+      const fila = filas.get(c.tracking_link_id);
+      if (!fila) return true;
+      return (
+        fila.destino_url === null &&
+        fila.avulsos.length === 0 &&
+        fila.numeros.includes(channelSessionId)
+      );
+    });
     const numeroDoLink = new Map<string, string | null>(
-      ((links.data ?? []) as Array<{ id: string; whatsapp_e164: string }>).map((l): [string, string | null] => {
-        const fila = filaDoLink.get(l.id);
-        if (!fila) return [l.id, l.whatsapp_e164];
-        return [l.id, fila.includes(channelSessionId) ? numeroDaSessao : null];
-      }),
+      ((links.data ?? []) as Array<{ id: string; whatsapp_e164: string }>).map((l) => [
+        l.id,
+        filas.has(l.id) ? numeroDaSessao : l.whatsapp_e164,
+      ]),
     );
 
     const escolha = escolherCliquePorHorario(
-      linhas.map((c) => ({
+      deduziveis.map((c) => ({
         id: c.id,
         utm: normalizarUtm(c.utm),
         createdAt: c.created_at,

@@ -10,6 +10,7 @@ import {
   metricasDoRodizio,
   type Periodo,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
+import { channelBrand } from "@/lib/channels/presentation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PainelDeLinks, type NumeroDoPainel } from "./_painel";
 
@@ -37,19 +38,30 @@ export default async function LinksPage({
     metricasDoRodizio(admin, org.orgId, periodo).catch(() => null),
     admin
       .from("channel_sessions")
-      .select("id,display_name,phone_number,status")
+      .select("id,display_name,phone_number,status,provider")
       .eq("organization_id", org.orgId)
       .is("archived_at", null)
       .order("created_at", { ascending: true }),
   ]);
 
+  // Só WhatsApp entra na fila: o destino é sempre um wa.me.
+  const numeros = ((sessoes.data ?? []) as (NumeroDoPainel & { provider: string })[])
+    .filter((s) => channelBrand(s) === "whatsapp")
+    .map(({ id, display_name, phone_number, status }) => ({
+      id,
+      display_name,
+      phone_number,
+      status,
+    }));
+
   return (
     <PainelDeLinks
       links={links}
       metricas={metricas}
-      numeros={(sessoes.data ?? []) as NumeroDoPainel[]}
+      numeros={numeros}
+      numerosIndisponiveis={Boolean(sessoes.error)}
       periodo={periodo}
-      podeEditar={podeAdministrarEmpresa(user, org)}
+      podeEditar={podeAdministrarEmpresa(user, org) && !sessoes.error}
       idioma={user.idioma}
     />
   );

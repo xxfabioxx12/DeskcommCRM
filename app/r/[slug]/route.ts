@@ -4,6 +4,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
+import { logger } from "@/lib/logger";
 import { clientIp, paginaDeSaida } from "@/lib/plataformas-de-anuncio/pagina-de-captura";
 import {
   destinoDoRodizio,
@@ -30,13 +31,38 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
       req,
     );
   const contaClique = !ip || (await checkRateLimit(`rodizio-clique:${slug}:${ip}`, 30, 60)).allowed;
-  const destino = await destinoDoRodizio(
-    createAdminClient(),
-    slug,
-    new URL(req.url).searchParams,
-    !contaClique || ehRobo(req.headers.get("user-agent")),
-    req.headers,
-  );
+  const semContar = !contaClique || ehRobo(req.headers.get("user-agent"));
+  let destino: string | null;
+  try {
+    destino = await destinoDoRodizio(
+      createAdminClient(),
+      slug,
+      new URL(req.url).searchParams,
+      semContar,
+      req.headers,
+    );
+  } catch (e) {
+    // Banco fora do ar não é link morto: a página tenta de novo sozinha em 3 s.
+    logger.error("[rastreio.rodizio] link não resolvido: banco indisponível", {
+      slug,
+      detalhe: e instanceof Error ? e.message : String(e),
+    });
+    return comIdDaRequisicao(
+      new NextResponse(
+        `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Abrindo</title></head><body style="font-family:system-ui,sans-serif;padding:2rem;text-align:center"><p>Abrindo, só um instante…</p></body></html>`,
+        {
+          status: 503,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Retry-After": "3",
+            Refresh: "3",
+          },
+        },
+      ),
+      req,
+    );
+  }
   const response = comIdDaRequisicao(paginaDeSaida(destino), req);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
