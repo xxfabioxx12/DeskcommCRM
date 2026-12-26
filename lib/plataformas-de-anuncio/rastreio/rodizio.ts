@@ -33,6 +33,8 @@ export const rodizioSchema = z
     destino_url: z
       .url({ protocol: /^https$/ })
       .max(2000)
+      // A mesma forma do CHECK do banco: `https:/x` passa no parser de URL e não aqui.
+      .regex(/^https:\/\/\S+$/)
       .nullable(),
     numeros: z
       .array(z.uuid())
@@ -83,9 +85,22 @@ export function ehRobo(userAgent: string | null): boolean {
 const COLUNAS_DO_LINK =
   "id,organization_id,name,whatsapp_e164,message_template,use_case,utm,enabled";
 
+/** Falha momentânea do banco não pode custar um cliente: tenta de novo antes de desistir. */
+async function lerComNovaTentativa<T>(
+  ler: () => PromiseLike<{ data: T | null; error: { message: string } | null }>,
+): Promise<T | null> {
+  for (let tentativa = 1; ; tentativa++) {
+    const { data, error } = await ler();
+    if (!error) return data;
+    if (tentativa === 3) throw new Error(error.message);
+    await new Promise((r) => setTimeout(r, 150 * tentativa));
+  }
+}
+
 /** O destino de quem abriu `/r/<slug>`. `null` = link inexistente ou desligado.
  * `semContar` (robô de prévia, ou acima do limite) recebe o destino sem gravar
- * clique nem andar na fila. */
+ * clique nem andar na fila. LANÇA quando o banco não responde: é diferente de
+ * link inexistente, e quem chama precisa saber. */
 export async function destinoDoRodizio(
   admin: SupabaseClient,
   slug: string,
@@ -93,24 +108,28 @@ export async function destinoDoRodizio(
   semContar: boolean,
   headers?: Headers,
 ): Promise<string | null> {
-  const { data: rodizio, error } = await admin
-    .from("ad_tracking_link_rodizio")
-    .select("link_id,destino_url")
-    .eq("slug", slug)
-    .maybeSingle();
-  if (error || !rodizio) return null;
+  const rodizio = await lerComNovaTentativa(() =>
+    admin
+      .from("ad_tracking_link_rodizio")
+      .select("link_id,destino_url")
+      .eq("slug", slug)
+      .maybeSingle(),
+  );
+  if (!rodizio) return null;
 
   const { link_id: linkId, destino_url: destinoFixo } = rodizio as {
     link_id: string;
     destino_url: string | null;
   };
-  const { data: link, error: erroLink } = await admin
-    .from("ad_tracking_links")
-    .select(COLUNAS_DO_LINK)
-    .eq("id", linkId)
-    .eq("enabled", true)
-    .maybeSingle();
-  if (erroLink || !link) return null;
+  const link = await lerComNovaTentativa(() =>
+    admin
+      .from("ad_tracking_links")
+      .select(COLUNAS_DO_LINK)
+      .eq("id", linkId)
+      .eq("enabled", true)
+      .maybeSingle(),
+  );
+  if (!link) return null;
 
   const base = link as LinkRastreavel;
   if (destinoFixo) {

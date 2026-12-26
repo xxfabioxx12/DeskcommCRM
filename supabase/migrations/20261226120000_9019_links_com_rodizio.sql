@@ -143,7 +143,8 @@ language sql stable security definer set search_path = public as $$
     (select count(distinct v.id) from contatos k
        join public.sales_events v on v.contact_id = k.contact_id and v.organization_id = p_org
       where k.tracking_link_id = l.link_id
-        and v.evento = 'compra.aprovada' and not v.teste and v.recebido_em >= k.primeiro
+        and v.evento = 'compra.aprovada' and not v.teste and not v.order_bump
+        and v.recebido_em >= k.primeiro
         and (p_fim is null or v.recebido_em < p_fim))
   from links l;
 $$;

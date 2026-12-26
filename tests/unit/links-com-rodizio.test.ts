@@ -15,6 +15,7 @@ import {
   intervaloDoPeriodo,
   rodizioSchema,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
+import { lerAvulsos } from "@/lib/plataformas-de-anuncio/rastreio/telefone-avulso";
 
 const LINK = {
   id: "link-1",
@@ -187,6 +188,26 @@ describe("rota /r/<slug>", () => {
     expect(m.dest).not.toHaveBeenCalled();
   });
 
+  it("banco fora do ar não vira link morto: tenta de novo e a página recarrega sozinha", async () => {
+    let falhas = 2;
+    const fixo = { link_id: "link-1", destino_url: "https://exemplo.com/a" };
+    const bom = adminFalso({ rodizio: fixo, link: LINK });
+    const q = {
+      select: () => q,
+      eq: () => q,
+      maybeSingle: async () =>
+        falhas-- > 0 ? { data: null, error: { message: "timeout" } } : { data: fixo, error: null },
+    };
+    const from = (nome: string) => (nome === "ad_tracking_link_rodizio" ? q : bom.from(nome));
+    m.admin.mockReturnValue({ ...bom, from });
+    const abrir = () => GET(req("avisos"), { params: Promise.resolve({ slug: "avisos" }) });
+    expect((await abrir()).headers.get("location")).toBe("https://exemplo.com/a");
+    falhas = 99;
+    const r = await abrir();
+    expect(r.status).toBe(503);
+    expect(r.headers.get("refresh")).toBe("3");
+  });
+
   it("abuso é recusado antes da consulta", async () => {
     m.rate.mockResolvedValue({ allowed: false });
     const r = await GET(req("comercial"), { params: Promise.resolve({ slug: "comercial" }) });
@@ -218,6 +239,20 @@ describe("o que o painel aceita gravar", () => {
   it("endereço fixo só em https", () => {
     expect(aceita({ destino_url: "http://exemplo.com" })).toBe(false);
     expect(aceita({ destino_url: "javascript:alert(1)" })).toBe(false);
+    expect(aceita({ destino_url: "https:/exemplo.com" })).toBe(false);
+  });
+  it("lê o avulso com certeza ou recusa, nunca adivinha", () => {
+    const certo = "5551999990000";
+    for (const v of ["51 99999-0000", "(051) 99999-0000", "+55 51 99999-0000", certo])
+      expect(lerAvulsos(v)).toEqual({ numeros: [certo], invalidos: [] });
+    expect(lerAvulsos("+34 612 345 678").numeros).toEqual(["34612345678"]);
+    expect(lerAvulsos("0034 612 345 678").numeros).toEqual(["34612345678"]);
+    for (const v of ["99999-0000", "+55 99999-0000", "34 612 345 6789", "51 9999x0000"])
+      expect(lerAvulsos(v)).toEqual({ numeros: [], invalidos: [v] });
+    expect(lerAvulsos(`${certo}\n51999990000, 51 3333-4444`).numeros).toEqual([
+      certo,
+      "555133334444",
+    ]);
   });
 });
 
