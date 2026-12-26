@@ -14344,7 +14344,7 @@ export const DICIONARIO: Traducoes = {
   "Lote": { es: "Lote" },
   "por número": { es: "por número" },
   "fora do ar": { es: "fuera de línea" },
-  "Cliques contam acessos repetidos. Conversas são contatos que mandaram a mensagem com o código; vendas são compras aprovadas desses contatos depois do clique.": { es: "Los clics cuentan accesos repetidos. Las conversaciones son contactos que enviaron el mensaje con el código; las ventas son compras aprobadas de esos contactos después del clic." },
+  "Cliques contam acessos repetidos. Conversas são contatos novos que o CRM ligou ao clique; vendas são compras aprovadas desses contatos depois do clique.": { es: "Los clics cuentan accesos repetidos. Las conversaciones son contactos nuevos que el CRM vinculó al clic; las ventas son compras aprobadas de esos contactos después del clic." },
   "Ex.: Botão WhatsApp Super Presell": { es: "Ej.: Botón WhatsApp Super Presell" },
   "Números do rodízio, na ordem": { es: "Números de la rotación, en orden" },
   "Nenhum número conectado nesta organização.": { es: "No hay números conectados en esta organización." },

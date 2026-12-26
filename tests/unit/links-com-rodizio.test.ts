@@ -80,7 +80,9 @@ describe("destino do rodízio", () => {
       link: LINK,
       fila: [{ numero_id: "s2", telefone: "55 51 99999-0002" }],
     });
-    await destinoDoRodizio(admin as never, "comercial", new URLSearchParams(), false);
+    const url = await destinoDoRodizio(admin as never, "comercial", new URLSearchParams(), false);
+    // O clique é gravado, mas o cliente vê só a mensagem: nada de `[ref:]`.
+    expect(url).toBe(`https://wa.me/5551999990002?text=${encodeURIComponent("Olá!")}`);
     expect(admin.rpc).toHaveBeenCalledWith("fn_rodizio_proximo_numero", {
       p_link_id: "link-1",
       p_avancar: true,
@@ -110,8 +112,9 @@ describe("destino do rodízio", () => {
       link: LINK,
       erroFila: { message: "boom" },
     });
-    await destinoDoRodizio(admin as never, "comercial", new URLSearchParams(), false);
-    expect(m.dest.mock.calls[0]![1].whatsapp_e164).toBe("+5551000000000");
+    const url = await destinoDoRodizio(admin as never, "comercial", new URLSearchParams(), false);
+    expect(m.dest).toHaveBeenCalledTimes(1);
+    expect(url).toContain("https://wa.me/5551000000000");
   });
 
   it("endereço fixo conta o clique e não toca na fila", async () => {

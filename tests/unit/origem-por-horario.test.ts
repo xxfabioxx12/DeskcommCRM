@@ -134,6 +134,8 @@ let contatoCriadoEm: string | null = null;
 let numeroDaSessao: string | null = NUMERO;
 let reservaVolta: { id: string } | null = { id: "c-1" };
 let erroDaEstampa: { message: string } | null = null;
+let linksDoBanco: Array<Record<string, unknown>> = [];
+let filasDoBanco: Array<Record<string, unknown>> = [];
 let settingsDaEmpresa: unknown = { conversions: { site_origin_by_click_time: true } };
 
 function construtor(tabela: string, tipo: Operacao["tipo"], payload?: Record<string, unknown>) {
@@ -166,7 +168,8 @@ function construtor(tabela: string, tipo: Operacao["tipo"], payload?: Record<str
       };
     }
     if (tabela === "ad_tracking_links")
-      return { data: [{ id: "link-1", whatsapp_e164: NUMERO }], error: null };
+      return { data: linksDoBanco, error: null };
+    if (tabela === "ad_tracking_link_rodizio") return { data: filasDoBanco, error: null };
     if (tabela === "channel_sessions")
       return { data: { phone_number: numeroDaSessao }, error: null };
     return { data: null, error: null };
@@ -219,6 +222,8 @@ beforeEach(() => {
       tracking_link_id: "link-1",
     },
   ];
+  linksDoBanco = [{ id: "link-1", whatsapp_e164: NUMERO }];
+  filasDoBanco = [];
   erroDosCliques = null;
   primeiraMensagemId = "msg-1";
   metadataDoContato = {};
@@ -382,6 +387,54 @@ describe("casarOrigemPorHorario — com banco", () => {
 
     expect(updatesDeClique()).toHaveLength(0);
     expect(estampa()).toBeUndefined();
+  });
+
+  describe("link com rodízio: a mensagem vai sem código e diz de qual link veio", () => {
+    const clicou = (id: string, link: string, segundos: number, utm: Record<string, string>) => ({
+      id,
+      utm,
+      created_at: new Date(Date.now() - segundos * 1000).toISOString(),
+      tracking_link_id: link,
+    });
+    const fila = (link_id: string, avulsos: string[] = [], numeros = ["sessao-1"]) => ({
+      link_id,
+      numeros,
+      avulsos,
+      destino_url: null,
+    });
+    beforeEach(() => {
+      linksDoBanco = [
+        { id: "l-links", whatsapp_e164: NUMERO, message_template: "Vim pela página do Super Links" },
+        { id: "l-pixel", whatsapp_e164: NUMERO, message_template: "Vim pela página do Super Pixel" },
+      ];
+      filasDoBanco = [fila("l-links"), fila("l-pixel")];
+      cliquesPendentes = [
+        clicou("c-pixel", "l-pixel", 30, { utm_source: "comercial", utm_campaign: "pixel" }),
+        clicou("c-links", "l-links", 90, { utm_source: "comercial", utm_campaign: "links" }),
+      ];
+    });
+    const comTexto = (texto: string) => casarOrigemPorHorario(admin, { ...ENTRADA, texto });
+    const cliqueReservado = () => updatesDeClique()[0]?.filtros.find((f) => f[1] === "id")?.[2];
+
+    it("dois links quase juntos: vence o da mensagem, não o mais recente", async () => {
+      await comTexto("  Vim pela página do  Super Links ");
+      expect(cliqueReservado()).toBe("c-links");
+      expect(estampa()?.args).toMatchObject({ p_metadata: { utm_campaign: "links" } });
+    });
+
+    it("fila com número fora do CRM só vale quando a mensagem é a do link", async () => {
+      filasDoBanco = [fila("l-links", ["5551999990009"]), fila("l-pixel", ["5551999990009"])];
+      await comTexto("oi, tudo bem?");
+      expect(updatesDeClique()).toHaveLength(0);
+      await comTexto("Vim pela página do Super Links");
+      expect(cliqueReservado()).toBe("c-links");
+    });
+
+    it("mensagem do link em número que não está na fila dele: não é deste clique", async () => {
+      filasDoBanco = [fila("l-links", [], ["outra"]), fila("l-pixel", [], ["outra"])];
+      await comTexto("Vim pela página do Super Links");
+      expect(updatesDeClique()).toHaveLength(0);
+    });
   });
 
   it("outro contato levou o clique no meio do caminho: não estampa", async () => {

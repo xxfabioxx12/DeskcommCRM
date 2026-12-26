@@ -23,6 +23,11 @@ export function mensagemComRef(texto: string): string {
     .replace(/\[ref:[^\]]*\]/g, "")
     .trim()} [ref:{token}]`;
 }
+/** Link com rodízio (fork NODZ): o que o cliente vê no WhatsApp: a mensagem do link, sem código nenhum. */
+export function mensagemDoRodizio(template: string): string {
+  return textoSemRef(mensagemComRef(template));
+}
+
 export function utmsDoLink(
   link: Pick<LinkRastreavel, "utm" | "use_case" | "name">,
   search: URLSearchParams,
