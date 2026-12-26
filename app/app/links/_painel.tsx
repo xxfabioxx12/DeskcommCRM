@@ -41,6 +41,7 @@ export function PainelDeLinks({
   marcas,
   numeros,
   gestao,
+  alheios,
   numerosIndisponiveis,
   pedido,
   abaInicial,
@@ -55,6 +56,8 @@ export function PainelDeLinks({
   marcas: string[];
   numeros: NumeroDoPainel[];
   gestao: NumeroDoRodizio[];
+  /** Links e números de outro setor: a pessoa vê, mas não muda. */
+  alheios: string[];
   /** A leitura falhou: editar sem a lista apagaria os números do link. */
   numerosIndisponiveis: boolean;
   pedido: PedidoDePeriodo;
@@ -248,6 +251,7 @@ export function PainelDeLinks({
             metricas={metricas}
             numeros={numeros}
             gestao={gestao}
+            alheios={alheios}
             setores={setores}
             produtos={produtos}
             origin={origin}
@@ -258,6 +262,7 @@ export function PainelDeLinks({
         <TabsContent value="numeros" className="mt-5">
           <AbaDeNumeros
             gestao={gestao}
+            alheios={alheios}
             links={todos}
             cliques={cliques}
             podeCuidar={podeCuidar}

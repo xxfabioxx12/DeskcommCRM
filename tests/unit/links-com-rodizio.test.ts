@@ -29,6 +29,7 @@ import {
   trocarNumero,
 } from "@/lib/plataformas-de-anuncio/rastreio/numeros-do-rodizio";
 import { enderecoComUtm } from "@/lib/plataformas-de-anuncio/rastreio/endereco-com-utm";
+import { linkDeOutroSetor, recorteDosLinks } from "@/lib/plataformas-de-anuncio/rastreio/recorte";
 import { lerAvulsos } from "@/lib/plataformas-de-anuncio/rastreio/telefone-avulso";
 
 const LINK = {
@@ -471,5 +472,24 @@ describe("endereço com UTM", () => {
     ).toBe(
       "https://crm.exemplo.com/r/comercial?utm_source=area-de-membros&utm_medium=instagram&utm_content=video-1",
     );
+  });
+});
+
+describe("cada atendente no seu setor", () => {
+  const numeros = [
+    { id: "c1", display_name: "Comercial · 1509" },
+    { id: "s1", display_name: "Suporte · 2233" },
+  ];
+  it("o comercial não muda link nem número do suporte", () => {
+    const r = recorteDosLinks(["s1", "arquivado"], numeros);
+    expect(linkDeOutroSetor({ numeros: ["c1"], setor: "Comercial" }, r)).toBe(false);
+    expect(linkDeOutroSetor({ numeros: ["c1"], setor: "Área de membros" }, r)).toBe(false);
+    expect(linkDeOutroSetor({ numeros: ["c1", "arquivado"], setor: null }, r)).toBe(false);
+    expect(linkDeOutroSetor({ numeros: ["c1", "s1"], setor: "Comercial" }, r)).toBe(true);
+    expect(linkDeOutroSetor({ numeros: [], setor: "Suporte" }, r)).toBe(true);
+  });
+  it("administrador, sem bloqueio, muda tudo", () => {
+    const r = recorteDosLinks([], numeros);
+    expect(linkDeOutroSetor({ numeros: ["s1"], setor: "Suporte" }, r)).toBe(false);
   });
 });
