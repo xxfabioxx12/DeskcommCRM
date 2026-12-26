@@ -12,9 +12,23 @@ import { isPublicPath } from "@/lib/auth/public-paths";
 import {
   destinoDoRodizio,
   ehRobo,
-  intervaloDoPeriodo,
   rodizioSchema,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
+import {
+  intervaloAnterior,
+  intervaloDoPeriodo,
+  lerPeriodo,
+  marcasDoTempo,
+  porHora,
+} from "@/lib/plataformas-de-anuncio/rastreio/periodo";
+import { resumirCliques, variacao } from "@/lib/plataformas-de-anuncio/rastreio/painel-de-cliques";
+import {
+  comNumero,
+  montarNumeros,
+  semNumero,
+  trocarNumero,
+} from "@/lib/plataformas-de-anuncio/rastreio/numeros-do-rodizio";
+import { enderecoComUtm } from "@/lib/plataformas-de-anuncio/rastreio/endereco-com-utm";
 import { lerAvulsos } from "@/lib/plataformas-de-anuncio/rastreio/telefone-avulso";
 
 const LINK = {
@@ -88,6 +102,8 @@ describe("destino do rodízio", () => {
       p_avancar: true,
     });
     expect(m.dest.mock.calls[0]![1].whatsapp_e164).toBe("+5551999990002");
+    // O número que recebeu fica no clique, para o painel somar por número.
+    expect(m.dest.mock.calls[0]![4]).toEqual({ rodizio_telefone: "5551999990002" });
   });
 
   it("robô não anda a fila nem grava clique", async () => {
@@ -263,14 +279,179 @@ describe("período do painel em horário de São Paulo", () => {
   // 27/11/2026 01:30 UTC = 26/11 22:30 em São Paulo: "hoje" ainda é dia 26.
   const agora = new Date("2026-11-27T01:30:00.000Z");
   it("hoje começa à meia-noite de SP", () => {
-    expect(intervaloDoPeriodo("hoje", agora)).toEqual({
+    expect(intervaloDoPeriodo({ periodo: "hoje" }, agora)).toEqual({
       inicio: "2026-11-26T03:00:00.000Z",
       fim: "2026-11-27T03:00:00.000Z",
     });
   });
   it("ontem, mês e tudo", () => {
-    expect(intervaloDoPeriodo("ontem", agora).inicio).toBe("2026-11-25T03:00:00.000Z");
-    expect(intervaloDoPeriodo("mes", agora).inicio).toBe("2026-11-01T03:00:00.000Z");
-    expect(intervaloDoPeriodo("tudo", agora)).toEqual({ inicio: null, fim: null });
+    expect(intervaloDoPeriodo({ periodo: "ontem" }, agora).inicio).toBe("2026-11-25T03:00:00.000Z");
+    expect(intervaloDoPeriodo({ periodo: "mes" }, agora).inicio).toBe("2026-11-01T03:00:00.000Z");
+    expect(intervaloDoPeriodo({ periodo: "tudo" }, agora)).toEqual({ inicio: null, fim: null });
+  });
+});
+
+describe("período livre e comparação", () => {
+  const agora = new Date("2026-12-26T13:00:00.000Z"); // 10h em São Paulo
+
+  it("datas escolhidas valem inteiras; data torta cai em hoje", () => {
+    const livre = lerPeriodo({ periodo: "livre", de: "2026-12-01", ate: "2026-12-03" });
+    expect(intervaloDoPeriodo(livre, agora)).toEqual({
+      inicio: "2026-12-01T03:00:00.000Z",
+      fim: "2026-12-04T03:00:00.000Z",
+    });
+    for (const torto of [
+      { periodo: "livre", de: "2026-02-31", ate: "2026-03-03" },
+      { periodo: "livre", de: "2026-12-09", ate: "2026-12-03" },
+      { periodo: "livre" },
+      { periodo: "xyz" },
+    ])
+      expect(lerPeriodo(torto)).toEqual({ periodo: "hoje" });
+  });
+
+  it("hoje às 10h se compara com ontem até as 10h", () => {
+    expect(intervaloAnterior(intervaloDoPeriodo({ periodo: "hoje" }, agora), agora)).toEqual({
+      inicio: "2026-12-25T03:00:00.000Z",
+      fim: "2026-12-25T13:00:00.000Z",
+    });
+    expect(intervaloAnterior({ inicio: null, fim: null }, agora)).toBeNull();
+  });
+
+  it("um dia se lê por hora, com os vazios e sem o futuro", () => {
+    const hoje = intervaloDoPeriodo({ periodo: "hoje" }, agora);
+    expect(porHora(hoje)).toBe(true);
+    expect(marcasDoTempo(hoje, [], agora)).toHaveLength(10);
+    expect(marcasDoTempo(hoje, [], agora)[0]).toBe("2026-12-26T00");
+    const semana = marcasDoTempo(intervaloDoPeriodo({ periodo: "7d" }, agora), [], agora);
+    expect(semana).toHaveLength(7);
+    expect(semana.at(-1)).toBe("2026-12-26");
+    expect(marcasDoTempo({ inicio: null, fim: null }, ["2026-12-25"], agora)).toEqual([
+      "2026-12-25",
+      "2026-12-26",
+    ]);
+  });
+});
+
+describe("resumo dos cliques", () => {
+  const link = (id: string, extra: object) => ({
+    id,
+    name: id,
+    setor: "Comercial",
+    produto: null,
+    enabled: true,
+    destino_url: null,
+    ...extra,
+  });
+  const links = [
+    link("a", { produto: "Super Links" }),
+    link("b", { setor: "Suporte" }),
+    link("c", { setor: "Lives", destino_url: "https://x.com/a" }),
+    link("d", {}),
+  ];
+  const utm = { source: "site", medium: "link", campaign: "x" };
+  const atual = {
+    tempo: [
+      { link_id: "a", quando: "2026-12-25", cliques: 3 },
+      { link_id: "a", quando: "2026-12-26", cliques: 2 },
+      { link_id: "b", quando: "2026-12-26", cliques: 4 },
+      { link_id: "c", quando: "2026-12-26", cliques: 1 },
+    ],
+    numero: [
+      { link_id: "a", telefone: "5551999990001", cliques: 4 },
+      { link_id: "a", telefone: null, cliques: 1 },
+      { link_id: "b", telefone: "5551999990001", cliques: 4 },
+      { link_id: "c", telefone: null, cliques: 1 },
+    ],
+    origem: [
+      { link_id: "a", ...utm, cliques: 5 },
+      { link_id: "b", ...utm, cliques: 4 },
+    ],
+  };
+  const antes = {
+    tempo: [{ link_id: "a", quando: "2026-12-23", cliques: 10 }],
+    numero: [],
+    origem: [],
+  };
+
+  it("soma por link, setor, produto, número e origem", () => {
+    const r = resumirCliques(links, atual, antes, ["2026-12-24", "2026-12-25", "2026-12-26"]);
+    expect([r.total, r.anterior]).toEqual([10, 10]);
+    expect(r.porLink[0]).toEqual({ chave: "a", cliques: 5, anterior: 10 });
+    expect(r.porSetor.map((f) => [f.chave, f.cliques])).toEqual([
+      ["Comercial", 5],
+      ["Suporte", 4],
+      ["Lives", 1],
+    ]);
+    expect(r.porNumero.map((f) => [f.chave, f.cliques])).toEqual([
+      ["5551999990001", 8],
+      ["fixo", 1],
+      ["sem", 1],
+    ]);
+    expect(r.evolucao.map((e) => e.cliques)).toEqual([0, 3, 7]);
+    expect(r.semAcesso.map((l) => l.id)).toEqual(["d"]);
+    expect(r.origens).toEqual([{ ...utm, cliques: 9 }]);
+  });
+
+  it("o filtro tira tudo o que é dos outros links", () => {
+    const r = resumirCliques([links[1]!], atual, antes, []);
+    expect([r.total, r.anterior, r.porNumero.length]).toEqual([4, 0, 1]);
+  });
+
+  it("de zero para algo não é porcentagem", () => {
+    expect([variacao(5, 10), variacao(5, 0), variacao(5, null)]).toEqual([-50, null, null]);
+  });
+});
+
+describe("números do rodízio", () => {
+  const S1 = "11111111-1111-4111-8111-111111111111";
+  const S2 = "22222222-2222-4222-8222-222222222222";
+  const FORA = "5551988887777";
+  const fila = { id: "l1", numeros: [S1, S2], avulsos: [FORA] };
+
+  it("troca no mesmo lugar, e entre tipos vai para o fim da outra lista", () => {
+    const S3 = "33333333-3333-4333-8333-333333333333";
+    expect(trocarNumero(fila, S1, S3).numeros).toEqual([S3, S2]);
+    expect(trocarNumero(fila, FORA, S3)).toEqual({ ...fila, numeros: [S1, S2, S3], avulsos: [] });
+    // Quem já está na fila não entra duas vezes.
+    expect(trocarNumero(fila, S1, S2).numeros).toEqual([S2]);
+    expect(trocarNumero(fila, S3, S1)).toBe(fila);
+  });
+
+  it("entra no fim e sai sem deixar rastro", () => {
+    expect(comNumero(fila, "5551977776666").avulsos).toEqual([FORA, "5551977776666"]);
+    expect(comNumero(fila, S1)).toBe(fila);
+    expect(semNumero(fila, FORA).avulsos).toEqual([]);
+  });
+
+  it("junta conexões, avulsos e pausas pelo telefone", () => {
+    const crm = [
+      { id: S1, display_name: "Comercial", phone_number: "+55 51 99999-0001", status: "WORKING" },
+    ];
+    const r = montarNumeros(
+      crm,
+      [fila],
+      [
+        { telefone: "5551999990001", apelido: null, pausado: true },
+        { telefone: FORA, apelido: "Reserva", pausado: false },
+      ],
+    );
+    expect(r).toHaveLength(2);
+    expect(r[0]).toMatchObject({ chave: S1, doCrm: true, pausado: true, links: ["l1"] });
+    expect(r[1]).toMatchObject({ chave: FORA, doCrm: false, nome: "Reserva", links: ["l1"] });
+  });
+});
+
+describe("endereço com UTM", () => {
+  it("normaliza a grafia e pula campo vazio", () => {
+    expect(
+      enderecoComUtm("https://crm.exemplo.com/r/comercial", {
+        utm_source: " Área de membros ",
+        utm_medium: "Instagram",
+        utm_campaign: "",
+        utm_content: "vídeo & 1",
+      }),
+    ).toBe(
+      "https://crm.exemplo.com/r/comercial?utm_source=area-de-membros&utm_medium=instagram&utm_content=video-1",
+    );
   });
 });

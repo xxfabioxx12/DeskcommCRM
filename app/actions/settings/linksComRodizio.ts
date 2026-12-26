@@ -1,14 +1,12 @@
 "use server";
 
-// Links com rodízio (fork NODZ, migration 9019). Mesma porta de entrada do
-// `linksRastreaveis.ts` do núcleo: só administrador da organização grava.
+// Links com rodízio (fork NODZ, migration 9019). Quem grava: administrador ou
+// quem cuida dos números (`rastreio/acesso.ts`).
 // Não há "excluir": os cliques guardam a chave do link (FK sem cascata), e
 // apagar quebraria o histórico de origem. Desligar é o caminho.
 import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
-import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
-import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
-import { supportWriteError } from "@/lib/impersonate/support";
+import { quemMexeNosLinks } from "@/lib/plataformas-de-anuncio/rastreio/acesso";
 import {
   numerosDeWhatsapp,
   rodizioSchema,
@@ -19,20 +17,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 type Resultado = { ok: true; id: string } | { ok: false; error: string };
 const TELA = "/app/links";
 
-async function orgDoAdministrador(): Promise<
-  { ok: true; orgId: string; userId: string } | { ok: false; error: string }
-> {
-  const user = await loadAuthUser();
-  if (!user) return { ok: false, error: "Entre novamente para salvar." };
-  if (supportWriteError(user.support))
-    return { ok: false, error: "Esta sessão de suporte não permite alterações." };
-  const org = await resolveActiveOrg(user);
-  if (!org || !podeAdministrarEmpresa(user, org))
-    return { ok: false, error: "Somente administradores podem alterar os links." };
-  if (await mfaEmDivida()) return { ok: false, error: "Confirme a verificação em duas etapas." };
-  return { ok: true, orgId: org.orgId, userId: user.id };
-}
-
 export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resultado> {
   const parsed = rodizioSchema.safeParse(input);
   if (!parsed.success)
@@ -41,9 +25,9 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
       error:
         "Confira o nome, o endereço (letras minúsculas, números e hífen), o lote e escolha ao menos um número ou um destino que comece com https://.",
     };
-  const quem = await orgDoAdministrador();
+  const quem = await quemMexeNosLinks();
   if (!quem.ok) return quem;
-  const { id, slug, setor, numeros, avulsos, pular_caidos, lote, destino_url, ...campos } =
+  const { id, slug, setor, produto, numeros, avulsos, pular_caidos, lote, destino_url, ...campos } =
     parsed.data;
   const admin = createAdminClient();
 
@@ -113,6 +97,7 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
   const fila = {
     slug,
     setor: setor || null,
+    produto: produto || null,
     // Com endereço fixo a fila fica guardada: voltar ao rodízio não perde os números.
     numeros,
     avulsos,
@@ -167,7 +152,7 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
 
 /** Volta a fila para o 1º número, como o "Zerar contador" do Krysan. Não apaga cliques. */
 export async function zerarFilaDoRodizio(linkId: string): Promise<Resultado> {
-  const quem = await orgDoAdministrador();
+  const quem = await quemMexeNosLinks();
   if (!quem.ok) return quem;
   const { data, error } = await createAdminClient()
     .from("ad_tracking_link_rodizio")

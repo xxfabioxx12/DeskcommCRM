@@ -79,6 +79,8 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "capacidade_do_produto",
   // Cópia NODZ: o visual de barbearia, opcional por organização.
   "painel_barbearia",
+  // Cópia NODZ (9026): o painel de links com rodízio, só na empresa que o usa.
+  "links_com_rodizio",
   "nota_da_equipe",
   "hotelaria",
   "rede_social",
@@ -124,6 +126,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
   painel_barbearia: null,
+  links_com_rodizio: null,
   nota_da_equipe: null,
   hotelaria: "hotelaria",
   rede_social: null,
@@ -216,6 +219,7 @@ export function capacidadesLigadas(
   if (objeto(objeto(settings)?.catalogo)?.apresentacao === true) daEmpresa.push("apresentacao_do_catalogo");
   if (objeto(objeto(settings)?.catalogo)?.capacidade === true) daEmpresa.push("capacidade_do_produto");
   if (objeto(settings)?.painel_barbearia === true) daEmpresa.push("painel_barbearia");
+  if (objeto(settings)?.links_com_rodizio === true) daEmpresa.push("links_com_rodizio");
   if (objeto(objeto(settings)?.nota_da_equipe)?.enabled === true) daEmpresa.push("nota_da_equipe");
   const moduloDeHotelaria = MODULO_DA_CAPACIDADE.hotelaria;
   if (hotelariaAtivaNaEmpresa(settings) && moduloDeHotelaria && modulos.includes(moduloDeHotelaria)) {

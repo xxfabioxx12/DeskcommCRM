@@ -27,6 +27,12 @@ describe("capacidadesLigadas — só o booleano true liga", () => {
       expect(capacidadesLigadas(s, []), JSON.stringify(s)).toEqual([]);
     }
   });
+  it("Fork: os links com rodízio só ligam com settings.links_com_rodizio === true", () => {
+    expect(capacidadesLigadas({ links_com_rodizio: true }, [])).toEqual(["links_com_rodizio"]);
+    for (const s of [{ links_com_rodizio: "true" }, { links_com_rodizio: false }, {}, null]) {
+      expect(capacidadesLigadas(s, []), JSON.stringify(s)).toEqual([]);
+    }
+  });
   // Doc 79: com a chave da INSTALAÇÃO desligada, a da empresa não liga nada.
   it("módulo da instalação desligado: a empresa ligada não conta", () => {
     expect(capacidadesLigadas({ proposals: { enabled: true } }, [])).toEqual([]);

@@ -203,7 +203,8 @@ export const NAV_CATALOG = [
   },
   {
     // Fork NODZ (9019): links curtos que revezam entre os números. Atendente vê
-    // os cliques; só administrador cria e muda (a ação confere).
+    // os cliques; só administrador cria e muda (a ação confere). Só aparece na
+    // empresa que usa o painel (9026).
     href: "/app/links",
     label: "Links",
     description: "Links de WhatsApp que revezam entre os números, com cliques, conversas e vendas por link.",
@@ -211,6 +212,7 @@ export const NAV_CATALOG = [
     group: "atendimento",
     sidebar: true,
     minRole: "agent",
+    capacidade: "links_com_rodizio",
   },
   {
     href: "/app/radar",

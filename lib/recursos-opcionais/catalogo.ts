@@ -924,6 +924,19 @@ const DA_EMPRESA: RecursoOpcional[] = [
     ler: peloSettings((s) => capacidadesLigadas(s, []).includes("painel_barbearia")),
   },
   {
+    // Fork: links com rodízio (capacidade `links_com_rodizio`, 9026). Quem já tem
+    // link nasce ligado pela migration; não há interruptor na tela.
+    id: "links_com_rodizio",
+    nome: "Links com rodízio",
+    oQueFaz: "Links curtos que revezam entre os números de WhatsApp da empresa, com os cliques de cada um.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/links",
+    capacidade: "links_com_rodizio",
+    ler: peloSettings((s) => capacidadesLigadas(s, []).includes("links_com_rodizio")),
+  },
+  {
     id: "nota_da_equipe",
     nome: "Nota nas conversas da equipe",
     oQueFaz:
