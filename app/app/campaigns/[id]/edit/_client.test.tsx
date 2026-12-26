@@ -251,7 +251,8 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
   const corpoSalvo = () => salvar.mutateAsync.mock.calls[0]![0];
 
   beforeEach(() => {
-    canais.data = [];
+    // O fork só salva com número escolhido (o tipo da mensagem vem dele).
+    canais.data = [{ id: "s-qr", provider: "waha", display_name: "QR" }];
     carga.campanha = null;
     modelo.preencher = null;
     modelo.fn = null;
@@ -273,7 +274,7 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
 
   it("chips carregados, remoção, sugestão e etiqueta nova salvam a lista de sempre", async () => {
     carga.campanha = {
-      ...CAMPANHA,
+      ...CAMPANHA, channel_session_id: "s-qr",
       audience_filter: {
         com_alguma_tag: ["vip"],
         sem_tags: ["nao-convidar"],
@@ -300,7 +301,7 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
   });
 
   it("texto digitado sem Enter entra na prévia e no filtro salvo", async () => {
-    carga.campanha = { ...CAMPANHA, audience_filter: { limite: 100 } };
+    carga.campanha = { ...CAMPANHA, channel_session_id: "s-qr", audience_filter: { limite: 100 } };
     await abrir();
 
     fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), {
@@ -326,7 +327,7 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
   });
 
   it("nome que não existe aparece no aviso e etiqueta fora das 200 não", async () => {
-    carga.campanha = { ...CAMPANHA, audience_filter: { limite: 100 } };
+    carga.campanha = { ...CAMPANHA, channel_session_id: "s-qr", audience_filter: { limite: 100 } };
     await abrir();
 
     // "antiga" só a busca completa (`?busca=`) devolve; a lista sem busca não a tem.

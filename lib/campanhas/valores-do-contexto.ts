@@ -64,9 +64,13 @@ export const FRASE_DO_PROBLEMA_DA_EXPRESSAO: Record<ProblemaDaExpressao, string>
 export const FRASE_DA_RESERVA_FORA_DO_LUGAR =
   "O texto de reserva só funciona no passo Mensagem do fluxo e no Gravar campo.";
 
-/** Há `{{…|` no texto? Larga de propósito: qualquer tentativa de reserva conta. */
+/**
+ * Há `{{…|` no texto? Larga de propósito: qualquer tentativa de reserva conta.
+ * Menos `{{campo|data}}`: ali o `|` é o modificador de data do oficial (#4339),
+ * que `renderTemplate` entende. Sem a exceção, a jornada da hotelaria não salvava.
+ */
 export function temTextoDeReserva(texto: string): boolean {
-  return /\{\{[^{}]*\|/.test(texto);
+  return /\{\{[^{}]*\|/.test(texto.replace(/\{\{\s*[\w.]+\s*\|\s*data\s*\}\}/g, ""));
 }
 
 export function problemaNoTexto(texto: string, opcoes: { venda?: boolean } = {}): string | null {

@@ -26,6 +26,9 @@ describe("reserva fora do lugar", () => {
     expect(temTextoDeReserva("Oi {{ nome |aluno}}")).toBe(true);
     expect(temTextoDeReserva("Oi {{primeiro_nome}}, plano A | plano B")).toBe(false);
     expect(temTextoDeReserva("Oi {{primeiro_nome}}")).toBe(false);
+    // `|data` é formato de data, não reserva; e não esconde uma reserva ao lado.
+    expect(temTextoDeReserva("Chegada em {{reserva.chegada|data}}")).toBe(false);
+    expect(temTextoDeReserva(`{{reserva.chegada|data}} ${RESERVA}`)).toBe(true);
   });
 
   it("a frase tem espanhol", () => {
