@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
-import { formatDistanceStrict, formatDistanceToNowStrict } from "date-fns";
+import { formatDistanceToNowStrict } from "date-fns";
 import { useT } from "@/hooks/i18n/useT";
 import { Check, Robot, Sparkle } from "@/lib/ui/icons";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
@@ -22,7 +22,7 @@ import {
   ROTULO_DO_COMANDO,
   STATUS_ENCERRADOS,
 } from "@/lib/inbox/comando-da-conversa";
-import { quandoFoi, situacaoDaLinha } from "@/lib/inbox/inbox-simples";
+import { quandoFoi, situacaoDaLinha, tempoDeEspera } from "@/lib/inbox/inbox-simples";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -689,10 +689,7 @@ export function ConversationListItem({
               )}
             >
               {pendente && situacao.quando
-                ? `${t("Sem resposta há")} ${formatDistanceStrict(new Date(situacao.quando), agora, {
-                    locale: localeDaData,
-                    roundingMethod: "floor",
-                  })}`
+                ? `${t("Sem resposta há")} ${tempoDeEspera(situacao.quando, agora, localeDaData)}`
                 : [
                     situacao.tipo === "fechada"
                       ? t("Fechada")

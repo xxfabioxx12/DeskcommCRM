@@ -4,7 +4,7 @@
  * Opt-in por organização (`settings.inbox_simples`). Desligado, nada daqui roda
  * e o Inbox é o oficial. Ver `docs/fork/inbox-simples.md`.
  */
-import { format, isSameDay, isValid, subDays } from "date-fns";
+import { format, formatDistanceStrict, isSameDay, isValid, subDays, type Locale } from "date-fns";
 
 import type { ConversationsFilters } from "@/hooks/inbox/useConversationsRealtime";
 import { comandosDaFila, STATUS_ENCERRADOS } from "@/lib/inbox/comando-da-conversa";
@@ -117,6 +117,18 @@ export function situacaoDaLinha(
   if (!c.last_outbound_at) return null;
   // Conversa que NÓS abrimos e o cliente ainda não escreveu: não houve pergunta.
   return { tipo: c.last_inbound_at ? "respondida" : "enviada", quando: c.last_outbound_at };
+}
+
+/** "21 min", "5 horas" ou "40 dias" (nunca meses: quem atende conta em dias). */
+export function tempoDeEspera(desde: string, agora: Date, locale?: Locale): string {
+  const inicio = new Date(desde);
+  const minutos = Math.floor((agora.getTime() - inicio.getTime()) / 60_000);
+  if (minutos < 60) return `${Math.max(1, minutos)} min`;
+  return formatDistanceStrict(inicio, agora, {
+    locale,
+    roundingMethod: "floor",
+    unit: minutos < 24 * 60 ? "hour" : "day",
+  });
 }
 
 /** "às 12:40", "ontem" ou "em 21/12". */

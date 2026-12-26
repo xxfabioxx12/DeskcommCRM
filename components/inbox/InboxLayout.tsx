@@ -610,6 +610,11 @@ function InboxNoEscopo({
   const filters: ConversationsFilters = useMemo(
     () => ({
       ...filtroDaAba,
+      // Procurar alguém em "Ambos" também acha quem já foi fechado: a pessoa
+      // procurada não some por causa do seletor.
+      ...(filtroDaAba.resposta === "todas" && buscaValeConsulta(filterValue.search)
+        ? { exclude_finished: undefined, exclude_archived: true }
+        : {}),
       // O atendente escolhido pelo gerente. A aba Minhas já traz `assigned_to=me`,
       // e esse valor da aba vence (o seletor nem aparece ali).
       assigned_to: filtroDaAba.assigned_to ?? filterValue.assigned_to,

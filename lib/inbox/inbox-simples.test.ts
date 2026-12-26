@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ptBR } from "date-fns/locale";
 import {
   casaComResposta,
   filtroDoInboxSimples,
@@ -7,6 +8,7 @@ import {
   secaoDaLista,
   semRespostaDesde,
   situacaoDaLinha,
+  tempoDeEspera,
 } from "./inbox-simples";
 import { ehAFila } from "./comando-da-conversa";
 
@@ -56,6 +58,13 @@ describe("Inbox simples", () => {
     });
     expect(ehAFila(filtroDoInboxSimples("unassigned", "ambos", dia))).toBe(false);
     expect(ehAFila(filtroDoInboxSimples("unassigned", "fechados", dia))).toBe(false);
+  });
+
+  it("a espera é contada em minutos, horas e dias, nunca em meses", () => {
+    const ha = (min: number) => new Date(agora.getTime() - min * 60_000).toISOString();
+    expect([0, 21, 107, 26 * 60, 40 * 24 * 60].map((m) => tempoDeEspera(ha(m), agora, ptBR))).toEqual([
+      "1 min", "21 min", "1 hora", "1 dia", "40 dias",
+    ]);
   });
 
   it("seções e textos", () => {

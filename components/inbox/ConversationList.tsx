@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useCallback } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
@@ -466,7 +467,11 @@ export function ConversationList({
             // deixou de revelá-la no CELULAR no #5589: lá quem entra no modo é
             // o toque longo no cartão, e é `data-selecionando` que a traz. O
             // tablet (`md:` para cima, sem hover) segue vendo-a (#5472).
-            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 md:pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100"
+            className={cn(
+              "flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 md:pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
+              // Inbox simples: sem a faixa vazia no topo; ela entra ao marcar a primeira.
+              simples && "hidden group-data-[selecionando]/lista:flex",
+            )}
           >
             <button
               type="button"
