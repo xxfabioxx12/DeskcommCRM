@@ -387,7 +387,7 @@ export function PainelDeLinks({
 
       <p className="text-xs text-muted-foreground">
         {t(
-          "Cliques contam acessos repetidos. Conversas são contatos que mandaram a mensagem com o código; vendas são compras aprovadas desses contatos depois do clique.",
+          "Cliques contam acessos repetidos. Conversas são contatos novos que o CRM ligou ao clique; vendas são compras aprovadas desses contatos depois do clique.",
         )}
       </p>
 

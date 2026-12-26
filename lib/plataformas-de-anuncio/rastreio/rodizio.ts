@@ -2,9 +2,13 @@
  * LINKS COM RODÍZIO (fork NODZ, migration 9019).
  *
  * Um link curto `/r/<slug>` que reveza entre vários números de WhatsApp. Por
- * baixo, cada um é um `ad_tracking_links` do núcleo: o clique grava o mesmo
- * `[ref:]` (via `destinoDoLink`), a origem chega ao contato pelo mesmo caminho
- * e o número do link no núcleo vira só a reserva quando a fila não devolve nada.
+ * baixo, cada um é um `ad_tracking_links` do núcleo: o clique é gravado do mesmo
+ * jeito (via `destinoDoLink`) e o número do link no núcleo vira só a reserva
+ * quando a fila não devolve nada.
+ *
+ * O cliente vê SÓ a mensagem do link, sem o `[ref:]` (pedido do dono, 26/12/2026).
+ * A origem chega ao contato pelo horário do clique e pelo texto da mensagem
+ * (`lib/leads/origem-por-horario.ts`), quando a empresa liga essa opção.
  *
  * A fila mora no banco (`fn_rodizio_proximo_numero`, com FOR UPDATE): cliques
  * simultâneos não pegam a mesma posição, e número caído ou arquivado sai da
@@ -18,9 +22,9 @@ import { z } from "zod";
 
 import { channelBrand } from "@/lib/channels/presentation";
 import { logger } from "@/lib/logger";
-import { mensagemComRef, type LinkRastreavel } from "./contrato";
+import { mensagemDoRodizio, type LinkRastreavel } from "./contrato";
 import { destinoDoLink } from "./links";
-import { textoSemRef, whatsAppUrl } from "../pagina-de-captura";
+import { whatsAppUrl } from "../pagina-de-captura";
 
 export const SLUG_DO_RODIZIO = /^[a-z0-9][a-z0-9-]{1,59}$/;
 
@@ -151,9 +155,9 @@ export async function destinoDoRodizio(
   const telefone = (fila as { telefone: string }[] | null)?.[0]?.telefone;
   const numero = telefone ? `+${telefone.replace(/\D/g, "")}` : base.whatsapp_e164;
 
-  // Sem contar: sai sem ref, e o contador fica limpo.
-  if (semContar) return whatsAppUrl(numero, textoSemRef(mensagemComRef(base.message_template)));
-  return destinoDoLink(admin, { ...base, whatsapp_e164: numero }, search, headers);
+  // `destinoDoLink` grava o clique; o endereço que ele devolve leva o `[ref:]`, e não é usado.
+  if (!semContar) await destinoDoLink(admin, { ...base, whatsapp_e164: numero }, search, headers);
+  return whatsAppUrl(numero, mensagemDoRodizio(base.message_template));
 }
 
 /** Período do painel em horário de São Paulo, como o Robson lê ("hoje" é o dia dele). */
