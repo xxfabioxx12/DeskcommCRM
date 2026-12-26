@@ -134,7 +134,7 @@ export function AbaDeLinks({
                   {t("Copiar")}
                 </Button>
                 <Button variant="ghost" size="sm" asChild>
-                  <a href={`/r/${l.slug}`} target="_blank" rel="noreferrer">
+                  <a href={`/r/${l.slug}?teste=1`} target="_blank" rel="noreferrer">
                     {t("Testar")}
                   </a>
                 </Button>

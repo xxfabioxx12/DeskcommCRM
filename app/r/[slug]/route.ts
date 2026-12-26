@@ -31,7 +31,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
       req,
     );
   const contaClique = !ip || (await checkRateLimit(`rodizio-clique:${slug}:${ip}`, 30, 60)).allowed;
-  const semContar = !contaClique || ehRobo(req.headers.get("user-agent"));
+  // `?teste=1` é o botão Testar do painel: abre o destino sem contar clique nem
+  // gastar a vez de um número.
+  const teste = new URL(req.url).searchParams.get("teste") === "1";
+  const semContar = teste || !contaClique || ehRobo(req.headers.get("user-agent"));
   let destino: string | null;
   try {
     destino = await destinoDoRodizio(

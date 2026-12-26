@@ -207,6 +207,24 @@ describe("rota /r/<slug>", () => {
     expect(m.dest).not.toHaveBeenCalled();
   });
 
+  it("o botão Testar abre o destino sem contar clique nem gastar a vez", async () => {
+    const admin = adminFalso({
+      rodizio: { link_id: "link-1" },
+      link: LINK,
+      fila: [{ telefone: "5551999990001" }],
+    });
+    m.admin.mockReturnValue(admin);
+    const r = await GET(req("comercial?teste=1"), {
+      params: Promise.resolve({ slug: "comercial" }),
+    });
+    expect(r.headers.get("location")).toContain("https://wa.me/5551999990001");
+    expect(admin.rpc).toHaveBeenCalledWith("fn_rodizio_proximo_numero", {
+      p_link_id: "link-1",
+      p_avancar: false,
+    });
+    expect(m.dest).not.toHaveBeenCalled();
+  });
+
   it("banco fora do ar não vira link morto: tenta de novo e a página recarrega sozinha", async () => {
     let falhas = 2;
     const fixo = { link_id: "link-1", destino_url: "https://exemplo.com/a" };
