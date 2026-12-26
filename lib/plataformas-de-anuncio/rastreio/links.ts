@@ -57,6 +57,8 @@ export async function destinoDoLink(
   link: LinkRastreavel,
   search: URLSearchParams,
   headers?: Headers,
+  /** Fork NODZ (9026): o número do rodízio que recebeu o clique. */
+  extra: { rodizio_telefone?: string } = {},
 ): Promise<string> {
   const entradas = Object.fromEntries(search.entries());
   const ids = lerIdentificadoresGoogle(entradas);
@@ -96,7 +98,7 @@ export async function destinoDoLink(
       admin,
       ids ? "google_ads_click_refs" : "meta_ads_click_refs",
       link.organization_id,
-      { ...campos, tracking_link_id: link.id },
+      { ...campos, ...extra, tracking_link_id: link.id },
     );
   } catch {
     logger.error("[rastreio] captura indisponível", {

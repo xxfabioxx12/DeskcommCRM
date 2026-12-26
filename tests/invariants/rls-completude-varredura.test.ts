@@ -392,6 +392,14 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "que a fila só usa número da própria organização.",
   },
   {
+    tabela: "ad_rodizio_numeros",
+    razao:
+      "tests/invariants/captura-de-clique-e-server-side.test.ts — fork 9026, mesmo " +
+      "teste deny-all dos links. " +
+      "tests/invariants/fork-9026-painel-de-links.test.ts prova que a pausa de uma " +
+      "organização não atinge a fila de outra.",
+  },
+  {
     tabela: "google_ads_click_refs",
     razao:
       "tests/invariants/captura-de-clique-e-server-side.test.ts — mesmo " +

@@ -24,6 +24,7 @@ import { channelBrand } from "@/lib/channels/presentation";
 import { logger } from "@/lib/logger";
 import { mensagemDoRodizio, type LinkRastreavel } from "./contrato";
 import { destinoDoLink } from "./links";
+import type { Intervalo } from "./periodo";
 import { whatsAppUrl } from "../pagina-de-captura";
 
 export const SLUG_DO_RODIZIO = /^[a-z0-9][a-z0-9-]{1,59}$/;
@@ -34,6 +35,8 @@ export const rodizioSchema = z
     name: z.string().trim().min(1).max(100),
     slug: z.string().trim().toLowerCase().regex(SLUG_DO_RODIZIO),
     setor: z.string().trim().max(40).nullable(),
+    /** Só para somar cliques por produto no painel (migration 9026). */
+    produto: z.string().trim().max(60).nullable().default(null),
     /** Preenchido = link de endereço fixo, sem rodízio. Só https: é para onde o cliente vai. */
     destino_url: z
       .url({ protocol: /^https$/ })
@@ -62,6 +65,7 @@ export type RodizioInput = z.infer<typeof rodizioSchema>;
 export interface LinkComRodizio extends LinkRastreavel {
   slug: string;
   setor: string | null;
+  produto: string | null;
   numeros: string[];
   avulsos: string[];
   pular_caidos: boolean;
@@ -156,40 +160,12 @@ export async function destinoDoRodizio(
   const numero = telefone ? `+${telefone.replace(/\D/g, "")}` : base.whatsapp_e164;
 
   // `destinoDoLink` grava o clique; o endereço que ele devolve leva o `[ref:]`, e não é usado.
-  if (!semContar) await destinoDoLink(admin, { ...base, whatsapp_e164: numero }, search, headers);
+  if (!semContar)
+    await destinoDoLink(admin, { ...base, whatsapp_e164: numero }, search, headers, {
+      // Qual número recebeu o clique, para o painel somar por número (migration 9026).
+      rodizio_telefone: numero.replace(/\D/g, ""),
+    });
   return whatsAppUrl(numero, mensagemDoRodizio(base.message_template));
-}
-
-/** Período do painel em horário de São Paulo, como o Robson lê ("hoje" é o dia dele). */
-export type Periodo = "tudo" | "hoje" | "ontem" | "7d" | "30d" | "mes";
-export function intervaloDoPeriodo(
-  periodo: Periodo,
-  agora = new Date(),
-): { inicio: string | null; fim: string | null } {
-  if (periodo === "tudo") return { inicio: null, fim: null };
-  const dia = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(agora);
-  // Brasil sem horário de verão desde 2019: meia-noite de SP = 03:00 UTC.
-  const meiaNoite = (d: string) => new Date(`${d}T03:00:00.000Z`);
-  const hoje = meiaNoite(dia);
-  const menosDias = (n: number) => new Date(hoje.getTime() - n * 86_400_000).toISOString();
-  const amanha = new Date(hoje.getTime() + 86_400_000).toISOString();
-  switch (periodo) {
-    case "hoje":
-      return { inicio: hoje.toISOString(), fim: amanha };
-    case "ontem":
-      return { inicio: menosDias(1), fim: hoje.toISOString() };
-    case "7d":
-      return { inicio: menosDias(6), fim: amanha };
-    case "30d":
-      return { inicio: menosDias(29), fim: amanha };
-    case "mes":
-      return { inicio: meiaNoite(`${dia.slice(0, 7)}-01`).toISOString(), fim: amanha };
-  }
 }
 
 /**
@@ -228,13 +204,14 @@ export async function listarLinksComRodizio(
 ): Promise<LinkComRodizio[]> {
   const { data: filas, error } = await admin
     .from("ad_tracking_link_rodizio")
-    .select("link_id,slug,setor,numeros,avulsos,pular_caidos,lote,destino_url")
+    .select("link_id,slug,setor,produto,numeros,avulsos,pular_caidos,lote,destino_url")
     .eq("organization_id", org);
   if (error) throw new Error("Não foi possível ler os links.");
   const linhas = (filas ?? []) as {
     link_id: string;
     slug: string;
     setor: string | null;
+    produto: string | null;
     numeros: string[];
     avulsos: string[];
     pular_caidos: boolean;
@@ -255,17 +232,16 @@ export async function listarLinksComRodizio(
   return ((links ?? []) as LinkRastreavel[]).flatMap((l) => {
     const r = linhas.find((x) => x.link_id === l.id);
     if (!r) return [];
-    const { slug, setor, numeros, avulsos, pular_caidos, lote, destino_url } = r;
-    return [{ ...l, slug, setor, numeros, avulsos, pular_caidos, lote, destino_url }];
+    const { slug, setor, produto, numeros, avulsos, pular_caidos, lote, destino_url } = r;
+    return [{ ...l, slug, setor, produto, numeros, avulsos, pular_caidos, lote, destino_url }];
   });
 }
 
 export async function metricasDoRodizio(
   admin: SupabaseClient,
   org: string,
-  periodo: Periodo,
+  { inicio, fim }: Intervalo,
 ): Promise<MetricasRodizio[]> {
-  const { inicio, fim } = intervaloDoPeriodo(periodo);
   const { data, error } = await admin.rpc("fn_metricas_links_rodizio", {
     p_org: org,
     p_inicio: inicio,

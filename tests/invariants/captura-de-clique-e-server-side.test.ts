@@ -46,6 +46,7 @@ const TABELAS = [
   "meta_ads_conversion_rules",
   "ad_tracking_links",
   "ad_tracking_link_rodizio",
+  "ad_rodizio_numeros",
 ] as const;
 
 function erroSob(papel: string, comando: string): string | null {
