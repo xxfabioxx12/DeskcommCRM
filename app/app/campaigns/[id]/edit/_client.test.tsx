@@ -10,7 +10,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { avaliarModeloParaCampanha, type ModeloEscolhido } from "@/lib/campanhas/template-da-campanha";
-import { CHANNEL_PROVIDER_META } from "@/lib/channels/capabilities";
+import { CHANNEL_PROVIDER_META, CHANNEL_PROVIDER_WAHA } from "@/lib/channels/capabilities";
 
 import { EditarCampanha } from "./_client";
 
@@ -252,7 +252,7 @@ describe("edição do público por etiquetas: seletor de chips (#6404)", () => {
 
   beforeEach(() => {
     // O fork só salva com número escolhido (o tipo da mensagem vem dele).
-    canais.data = [{ id: "s-qr", provider: "waha", display_name: "QR" }];
+    canais.data = [{ id: "s-qr", provider: CHANNEL_PROVIDER_WAHA, display_name: "QR" }];
     carga.campanha = null;
     modelo.preencher = null;
     modelo.fn = null;

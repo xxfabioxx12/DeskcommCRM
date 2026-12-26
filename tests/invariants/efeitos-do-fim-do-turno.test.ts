@@ -370,6 +370,8 @@ async function responder(c: Cenario = {}): Promise<Desfecho> {
             : [CONV, SESSION];
   // Janela de 24 h aberta: sem isto o texto livre cairia por ela no canal oficial.
   if (c.oficial) await pool.query("update conversations set last_inbound_at = now() where id = $1", [CONV_OFICIAL]);
+  // Fork (9005): número da API oficial nasce com "responder automaticamente" desligado.
+  if (c.oficial) await pool.query("update channel_sessions set responde_sozinho = true where id = $1", [SESSION_OFICIAL]);
   roteiroLigado = c.roteiro === true;
   if (roteiroLigado) await comecarRoteiro();
   const msg = await mensagemDoCliente("Quero saber do plano anual", conversa, sessao);
