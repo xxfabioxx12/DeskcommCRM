@@ -9,6 +9,17 @@ const h = vi.hoisted(() => ({
   cifrar: vi.fn(async (): Promise<string | null> => "\\xcifrado"),
 }));
 
+// A conexão guarda segredo: a rota usa o cliente do servidor (oficial 9794).
+vi.mock("@/lib/supabase/admin", async () => {
+  const { supabaseGravador: gravador } = await import("./helpers/supabase-gravador");
+  return {
+    createAdminClient: () => {
+      const g = gravador((t, c) => h.responder(t, c) as never);
+      h.log = g.log;
+      return g.admin;
+    },
+  };
+});
 vi.mock("@/lib/supabase/server", async () => {
   const { supabaseGravador: gravador } = await import("./helpers/supabase-gravador");
   return {
@@ -19,7 +30,6 @@ vi.mock("@/lib/supabase/server", async () => {
     },
   };
 });
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/webhooks/secrets", () => ({ encryptWebhookSecret: h.cifrar }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
@@ -77,7 +87,7 @@ describe("conexões de venda", () => {
       }),
     );
     expect(res.status).toBe(201);
-    expect(h.cifrar).toHaveBeenCalledWith({}, "hottok-123456");
+    expect(h.cifrar).toHaveBeenCalledWith(expect.anything(), "hottok-123456");
     const insert = log().find((c) => c.metodo === "insert")?.args[0] as Record<string, unknown>;
     expect(insert).toMatchObject({
       organization_id: "org-1",
@@ -154,7 +164,7 @@ describe("conexões de venda", () => {
 
     it("cifra o segredo novo e nunca o devolve", async () => {
       const res = await editar({ secret: "novo-segredo-1" });
-      expect(h.cifrar).toHaveBeenCalledWith({}, "novo-segredo-1");
+      expect(h.cifrar).toHaveBeenCalledWith(expect.anything(), "novo-segredo-1");
       expect(update().secret_encrypted).toBe("\\xcifrado");
       expect(await res.text()).not.toContain("novo-segredo-1");
     });

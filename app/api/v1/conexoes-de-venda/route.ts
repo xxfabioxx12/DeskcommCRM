@@ -15,7 +15,6 @@ import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import { criarConexaoDeVendaSchema } from "@/lib/vendas/config";
 import { MENSAGEM_SEM_CIFRA, criarConexaoDeVenda, listarConexoesDeVenda } from "@/lib/vendas/conexoes";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
@@ -28,7 +27,8 @@ export async function GET(): Promise<Response> {
   if (!authz.ok) return authz.response;
   try {
     const conexoes = await listarConexoesDeVenda({
-      supabase: await createClient(),
+      // `secret_encrypted` só o servidor lê (oficial 9794); papel conferido acima, organização filtrada na operação.
+      supabase: createAdminClient(),
       organizationId: authz.org.orgId,
       actor: { type: "user", id: authz.user.id, role: authz.org.role },
       requestId,
@@ -67,7 +67,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     const criada = await criarConexaoDeVenda(
       {
-        supabase: await createClient(),
+        // `secret_encrypted` só o servidor lê (oficial 9794); papel conferido acima, organização filtrada na operação.
+        supabase: createAdminClient(),
         organizationId: authz.org.orgId,
         actor: { type: "user", id: authz.user.id, role: authz.org.role },
         requestId,

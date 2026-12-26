@@ -9,7 +9,6 @@ import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import { atualizarConexaoDeVendaSchema, type ConfigDaConexao } from "@/lib/vendas/config";
 import { MENSAGEM_SEM_CIFRA, atualizarConexaoDeVenda } from "@/lib/vendas/conexoes";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
@@ -54,7 +53,8 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   try {
     const atualizada = await atualizarConexaoDeVenda(
       {
-        supabase: await createClient(),
+        // `secret_encrypted` só o servidor lê (oficial 9794); papel conferido acima, organização filtrada na operação.
+        supabase: createAdminClient(),
         organizationId: authz.org.orgId,
         actor: { type: "user", id: authz.user.id, role: authz.org.role },
         requestId,

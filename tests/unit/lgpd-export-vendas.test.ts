@@ -21,6 +21,7 @@ class Consulta {
   colunas = "";
   filtros: [string, unknown][] = [];
   emFiltros: [string, unknown[]][] = [];
+  negados: Array<[string, unknown]> = [];
   teto = 1000;
   constructor(readonly tabela: string) {}
   select(c: string) {
@@ -41,6 +42,10 @@ class Consulta {
   or() {
     return this;
   }
+  not(k: string, op: string, v: unknown) {
+    if (op === "is") this.negados.push([k, v]);
+    return this;
+  }
   limit(n: number) {
     this.teto = n;
     return this;
@@ -59,6 +64,7 @@ class Consulta {
   async executar() {
     const data = (rows[this.tabela] ?? [])
       .filter((r) => this.filtros.every(([k, v]) => r[k] === v))
+      .filter((r) => this.negados.every(([k, v]) => (r[k] ?? null) !== v))
       .filter((r) => this.emFiltros.every(([k, v]) => v.includes(r[k])))
       .slice(0, this.teto)
       .map((r) => Object.fromEntries(this.colunas.split(",").map((c) => [c.trim(), r[c.trim()]])));

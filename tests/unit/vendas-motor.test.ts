@@ -96,6 +96,8 @@ function bancoEmMemoria(regras: Array<Record<string, unknown>>, falhas: Falhas =
         select: () => cadeia,
         order: () => cadeia,
         limit: () => cadeia,
+        // A trava de repetição do oficial olha só as rodadas recentes.
+        gte: () => cadeia,
         update: () => cadeia,
         eq: (coluna: string, valor: unknown) => {
           filtros.push((l) => l[coluna] === valor);

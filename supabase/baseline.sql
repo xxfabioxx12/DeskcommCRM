@@ -101212,6 +101212,11 @@ end $$;
 revoke all on function public.fn_service_event_contact(uuid,text,text,uuid) from public,anon,authenticated;
 grant execute on function public.fn_service_event_contact(uuid,text,text,uuid) to service_role;
 
+-- As colunas do fork em channel_sessions (9004/9005) entram na lista que a sessão lê: o oficial
+-- 9790 trocou a permissão da tabela por uma lista de colunas. Quem atualiza já as recebe pela
+-- 9790; numa instalação nova o bloco do fork roda depois dela, e sem isto ficavam sem leitura.
+grant select (meta_messaging_account_id, responde_sozinho) on public.channel_sessions to authenticated;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
