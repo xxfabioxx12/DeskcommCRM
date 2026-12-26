@@ -255,7 +255,7 @@ export async function casarOrigemPorHorario(
     ).filter((c) => cliquePrecedeOContato(c.created_at, contatoCriadoEm));
     if (linhas.length === 0) return;
     const idsDosLinks = [...new Set(linhas.map((c) => c.tracking_link_id))];
-    const [links, sessao] = await Promise.all([
+    const [links, sessao, rodizios] = await Promise.all([
       admin
         .from("ad_tracking_links")
         .select("id, whatsapp_e164")
@@ -267,13 +267,29 @@ export async function casarOrigemPorHorario(
         .eq("organization_id", organizationId)
         .eq("id", channelSessionId)
         .maybeSingle(),
+      // Fork NODZ (9019): link com rodízio não tem UM número — o do núcleo é só a reserva.
+      admin
+        .from("ad_tracking_link_rodizio")
+        .select("link_id, numeros")
+        .eq("organization_id", organizationId)
+        .in("link_id", idsDosLinks),
     ]);
     if (links.error) throw new Error(links.error.message);
-    const numeroDoLink = new Map(
-      ((links.data ?? []) as Array<{ id: string; whatsapp_e164: string }>).map((l) => [
-        l.id,
-        l.whatsapp_e164,
+    const numeroDaSessao = (sessao.data as { phone_number: string | null } | null)?.phone_number ?? null;
+    const filaDoLink = new Map(
+      ((rodizios.data ?? []) as Array<{ link_id: string; numeros: string[] }>).map((r) => [
+        r.link_id,
+        r.numeros,
       ]),
+    );
+    // ponytail: o clique não guarda qual número da fila recebeu; vale "a sessão está
+    // na fila do link". Gravar o número escolhido no clique pediria mexer no núcleo.
+    const numeroDoLink = new Map<string, string | null>(
+      ((links.data ?? []) as Array<{ id: string; whatsapp_e164: string }>).map((l): [string, string | null] => {
+        const fila = filaDoLink.get(l.id);
+        if (!fila) return [l.id, l.whatsapp_e164];
+        return [l.id, fila.includes(channelSessionId) ? numeroDaSessao : null];
+      }),
     );
 
     const escolha = escolherCliquePorHorario(

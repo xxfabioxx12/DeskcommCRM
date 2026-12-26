@@ -384,6 +384,14 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "e o isolamento das métricas por organização.",
   },
   {
+    tabela: "ad_tracking_link_rodizio",
+    razao:
+      "tests/invariants/captura-de-clique-e-server-side.test.ts — fork 9019, mesmo " +
+      "teste deny-all do link a que ela pertence. " +
+      "tests/invariants/fork-9019-links-com-rodizio.test.ts prova a FK composta e " +
+      "que a fila só usa número da própria organização.",
+  },
+  {
     tabela: "google_ads_click_refs",
     razao:
       "tests/invariants/captura-de-clique-e-server-side.test.ts — mesmo " +

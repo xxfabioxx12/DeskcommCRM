@@ -43,6 +43,9 @@ export const AUDIT_ACTIONS = [
   "cold_call.scripts_updated",
   "settings.agenda_presentation_updated",
   "ad_tracking_link.saved",
+  // Fork NODZ (9019): links com rodízio.
+  "ad_tracking_link_rodizio.saved",
+  "ad_tracking_link_rodizio.reset",
   "auth.login_success",
   "auth.login_failed",
   /** Teto de tentativas barrou antes de chegar ao provedor (issue #64). */

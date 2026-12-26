@@ -7,6 +7,8 @@ import { PORTAS_DE_TOKEN } from "@/lib/auth/portas-de-token";
 export const PUBLIC_PATHS: RegExp[] = [
   // Link público persistido: org e destino são resolvidos exclusivamente no servidor.
   /^\/api\/v1\/rastreio\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  // Link curto com rodízio de números (fork NODZ, 9019): quem clica não tem sessão.
+  /^\/r\/[a-z0-9][a-z0-9-]{1,59}$/i,
   /^\/$/,
   /^\/login(\/.*)?$/,
   /^\/signup$/,

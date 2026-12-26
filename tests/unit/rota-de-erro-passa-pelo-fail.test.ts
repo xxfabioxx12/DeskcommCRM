@@ -53,6 +53,8 @@ const AINDA_A_MAO = [
   "app/api/v1/voice/sessions/status/route.ts",
   "app/api/v1/webhooks/meta/[token]/route.ts",
   "app/email-templates/[modelo]/route.ts",
+  // Fork 9019: quem abre é o navegador do cliente, como no rastreio acima.
+  "app/r/[slug]/route.ts",
 ];
 
 /** Todos os `route.ts` sob `app/`. */

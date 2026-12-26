@@ -27,7 +27,14 @@ export async function listarLinks(admin: SupabaseClient, org: string): Promise<L
     links.push(...fatia);
     if (fatia.length < tamanho) break;
   }
-  return links;
+  // Fork NODZ (9019): link com rodízio se administra em /app/links. Aqui ele
+  // mostraria a URL e o script do número reserva, que pulam o rodízio.
+  const { data: rodizios } = await admin
+    .from("ad_tracking_link_rodizio")
+    .select("link_id")
+    .eq("organization_id", org);
+  const comRodizio = new Set(((rodizios ?? []) as { link_id: string }[]).map((r) => r.link_id));
+  return links.filter((l) => !comRodizio.has(l.id));
 }
 export async function metricasLinks(admin: SupabaseClient, org: string): Promise<MetricasLink[]> {
   const metricas: MetricasLink[] = [];
