@@ -61,7 +61,8 @@ export function NovaCampanha() {
   // caso do seletor do Inbox (#6697). Ver `hooks/ui/useDepoisDeMontar.ts`.
   const depoisDeMontar = useDepoisDeMontar();
   const sessoes = useChannelSessions();
-  const canais = { data: depoisDeMontar ? sessoes.data : undefined };
+  const listaDeCanais = depoisDeMontar ? sessoes.data : undefined;
+  const canais = { data: listaDeCanais };
   const criar = useCriarCampanha();
   const consulta = usePreviaDaAudiencia();
 
@@ -115,7 +116,7 @@ export function NovaCampanha() {
 
   // O NÚMERO decide o tipo de mensagem — pela capacidade do canal, nunca pelo
   // nome dele. `null` (número ainda não escolhido) mostra o texto, como hoje.
-  const exigeTemplateDe = (id: string) => canalExigeTemplate((canais.data ?? []).find((c) => c.id === id)?.provider);
+  const exigeTemplateDe = (id: string) => canalExigeTemplate((listaDeCanais ?? []).find((c) => c.id === id)?.provider);
   const exigeTemplate = exigeTemplateDe(canal);
   const modeloDaCampanha = useModeloDaCampanha(exigeTemplate ? canal : null, modelo);
   const mensagem = { texto, modelo, slotMap };
