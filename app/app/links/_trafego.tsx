@@ -279,6 +279,7 @@ export function AbaDeTrafego({
   const nome: Partial<Record<Eixo, (c: string) => string>> = {
     origem: (c) => c || t("Desconhecida"),
     campanha: (c) => c || t("Sem campanha"),
+    conteudo: (c) => c || t("Sem página informada"),
     produto: (c) => c || t("Sem produto"),
     link: (c) => links.find((l) => l.id === c)?.name ?? c,
     telefone: (c) =>
@@ -312,6 +313,7 @@ export function AbaDeTrafego({
   const FILTRAVEIS: [keyof Filtros & Eixo, string][] = [
     ["origem", t("Origem")],
     ["campanha", t("Campanha")],
+    ["conteudo", t("Página")],
     ["produto", t("Produto")],
     ["link", t("Link")],
     ["telefone", t("Número")],
@@ -322,6 +324,7 @@ export function AbaDeTrafego({
   const rankings: [Eixo, string, boolean][] = [
     ["origem", t("Por origem"), true],
     ["campanha", t("Por campanha"), true],
+    ["conteudo", t("Por página"), true],
     ["produto", t("Por produto"), false],
     ["link", t("Links mais acessados"), true],
     ["telefone", t("Por número"), true],

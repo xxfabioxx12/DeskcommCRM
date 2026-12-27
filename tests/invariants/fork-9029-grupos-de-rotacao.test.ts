@@ -317,6 +317,26 @@ describe("a análise", () => {
     );
     expect(filtrado.cliques).toBe(1);
   });
+
+  it("separa e filtra por página, que vem no utm_content (9032)", () => {
+    for (const pagina of ["capa", "capa", "aula-276"]) {
+      acesso({});
+      sql(`update public.ad_rodizio_acessos set utm_content = '${pagina}'
+            where organization_id = '${GOV_ORG}' and utm_content is null;`);
+    }
+    acesso({});
+    const ler = (filtros: string) =>
+      JSON.parse(
+        sql(`select public.fn_rodizio_trafego('${GOV_ORG}',null,null,'${filtros}'::jsonb,false,false);`),
+      );
+    const fatias = ler("{}").cortes.conteudo.map((f: { chave: string; cliques: number }) => [
+      f.chave,
+      f.cliques,
+    ]);
+    expect(fatias).toEqual([["capa", 2], ["", 1], ["aula-276", 1]]);
+    expect(ler('{"conteudo":"capa"}').cliques).toBe(2);
+    expect(ler('{"conteudo":""}').cliques).toBe(1);
+  });
 });
 
 describe("a passagem do que já existia", () => {

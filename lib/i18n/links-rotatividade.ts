@@ -233,6 +233,8 @@ const ES: Record<string, string> = {
   "Se um número sair, a parte dele é dividida entre os outros na proporção de cada um.":
     "Si un número sale, su parte se divide entre los demás en la proporción de cada uno.",
   "Sem campanha": "Sin campaña",
+  "Sem página informada": "Sin página informada",
+  "Por página": "Por página",
   "Sem número: fixo, contingência ou clique antigo":
     "Sin número: fijo, contingencia o clic antiguo",
   Segunda: "Lunes",

@@ -47,6 +47,8 @@
  *
  *   - O clique do Google (`google_ads_click_refs`): ele carrega `gclid`, que
  *     vira conversão enviada ao Google, e conversão não se manda por palpite.
+ *     Exceção do fork: no link com rodízio só as UTMs dele atravessam
+ *     (`cliquesDoGoogleNoRodizio`).
  *   - O contato que já tem `ad_platform`: o anúncio de clique-para-WhatsApp é
  *     estampado pela ingestão ANTES deste passo (os três canais fazem isso), e
  *     a inferência nunca disputa com ele — é o dado que vira conversão na Meta.
@@ -190,6 +192,51 @@ export function escolherCliquePorHorario(
   return { cliqueId: maisRecente.id, utm, candidatos: ordenados.length };
 }
 
+interface LinhaDeClique {
+  id: string;
+  utm: unknown;
+  created_at: string;
+  tracking_link_id: string;
+  rodizio_telefone?: string | null;
+}
+
+/**
+ * Fork NODZ: o clique do Google num link COM RODÍZIO também dá a origem da ficha.
+ *
+ * A mensagem desses links vai sem código (decisão do dono), então sem isto quem vem
+ * do Google Ads nunca teria origem. Só as UTMs atravessam: `gclid`, `gbraid` e
+ * `wbraid` ficam no clique, porque viram conversão, e conversão não se manda por
+ * palpite. Link comum do Google continua de fora, como no núcleo.
+ */
+async function cliquesDoGoogleNoRodizio(
+  admin: Admin,
+  organizationId: string,
+  desde: string,
+): Promise<LinhaDeClique[]> {
+  const { data, error } = await admin
+    .from("google_ads_click_refs")
+    .select("id, query_raw, created_at, tracking_link_id, rodizio_telefone")
+    .eq("organization_id", organizationId)
+    .not("rodizio_telefone", "is", null)
+    .is("matched_at", null)
+    .is("contact_id", null)
+    .gte("created_at", desde)
+    .order("created_at", { ascending: false })
+    .limit(MAXIMO_DE_CANDIDATOS);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as unknown as Array<LinhaDeClique & { query_raw: unknown }>).map(
+    ({ query_raw, ...clique }) => ({
+      ...clique,
+      utm: {
+        utm_source: "google",
+        ...Object.fromEntries(
+          Object.entries(normalizarUtm(query_raw)).filter(([chave]) => chave.startsWith("utm_")),
+        ),
+      },
+    }),
+  );
+}
+
 export interface EntradaParaHorario {
   organizationId: string;
   contactId: string;
@@ -206,8 +253,8 @@ const textoComparavel = (texto: string | null | undefined) =>
  * Tenta dar ao contato a origem de um clique cujo código não veio no texto.
  *
  * Desligada (o padrão), não consulta clique nenhum. Ligada, o caso comum —
- * nenhum clique pendente na janela — custa UMA consulta: as outras só rodam
- * quando há o que casar.
+ * nenhum clique pendente na janela — custa duas consultas (site e, no fork, Google
+ * Ads com rodízio): as outras só rodam quando há o que casar.
  */
 export async function casarOrigemPorHorario(
   admin: Admin,
@@ -231,7 +278,9 @@ export async function casarOrigemPorHorario(
       .order("created_at", { ascending: false })
       .limit(MAXIMO_DE_CANDIDATOS);
     if (error) throw new Error(error.message);
-    if (!cliques || cliques.length === 0) return;
+    const doGoogle = await cliquesDoGoogleNoRodizio(admin, organizationId, desde);
+    const candidatos = [...((cliques ?? []) as LinhaDeClique[]), ...doGoogle];
+    if (candidatos.length === 0) return;
 
     if (!(await ehAPrimeiraMensagemDoContato(admin, organizationId, contactId, messageId))) return;
 
@@ -251,15 +300,7 @@ export async function casarOrigemPorHorario(
     // Só os cliques ANTERIORES ao contato: quem já estava na base antes do
     // clique não nasceu dele, e fica com o `source` que tinha.
     const contatoCriadoEm = (contato as { created_at?: string | null }).created_at;
-    const linhas = (
-      cliques as Array<{
-        id: string;
-        utm: unknown;
-        created_at: string;
-        tracking_link_id: string;
-        rodizio_telefone?: string | null;
-      }>
-    ).filter((c) => cliquePrecedeOContato(c.created_at, contatoCriadoEm));
+    const linhas = candidatos.filter((c) => cliquePrecedeOContato(c.created_at, contatoCriadoEm));
     if (linhas.length === 0) return;
     const idsDosLinks = [...new Set(linhas.map((c) => c.tracking_link_id))];
     const [links, sessao, rodizios] = await Promise.all([
@@ -284,7 +325,8 @@ export async function casarOrigemPorHorario(
     if (links.error) throw new Error(links.error.message);
     // Sem a fila, o número reserva passaria por destino do clique: na dúvida não deduz.
     if (rodizios.error) throw new Error(rodizios.error.message);
-    const numeroDaSessao = (sessao.data as { phone_number: string | null } | null)?.phone_number ?? null;
+    const numeroDaSessao =
+      (sessao.data as { phone_number: string | null } | null)?.phone_number ?? null;
     const filas = new Map(
       (
         (rodizios.data ?? []) as Array<{
@@ -305,8 +347,7 @@ export async function casarOrigemPorHorario(
       ((links.data ?? []) as Array<{ id: string; message_template?: string | null }>)
         .filter(
           (l) =>
-            texto !== "" &&
-            textoComparavel(mensagemDoRodizio(l.message_template ?? "")) === texto,
+            texto !== "" && textoComparavel(mensagemDoRodizio(l.message_template ?? "")) === texto,
         )
         .map((l) => l.id),
     );
@@ -341,10 +382,13 @@ export async function casarOrigemPorHorario(
     );
     if (!escolha) return;
 
+    const tabela = doGoogle.some((c) => c.id === escolha.cliqueId)
+      ? "google_ads_click_refs"
+      : "meta_ads_click_refs";
     // Reserva com a MESMA trava da leitura: dois contatos novos ao mesmo tempo
     // não levam o mesmo clique — o segundo encontra `contact_id` preenchido.
     const { data: reservado, error: erroDaReserva } = await admin
-      .from("meta_ads_click_refs")
+      .from(tabela)
       .update({ contact_id: contactId })
       .eq("organization_id", organizationId)
       .eq("id", escolha.cliqueId)
@@ -366,7 +410,7 @@ export async function casarOrigemPorHorario(
       // Sem a origem no contato, o clique volta a ser órfão em vez de contar
       // um contato que a ficha não mostra.
       await admin
-        .from("meta_ads_click_refs")
+        .from(tabela)
         .update({ contact_id: null })
         .eq("organization_id", organizationId)
         .eq("id", escolha.cliqueId)

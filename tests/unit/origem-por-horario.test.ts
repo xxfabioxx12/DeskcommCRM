@@ -125,6 +125,7 @@ interface Operacao {
 let operacoes: Operacao[] = [];
 let rpcs: Array<{ nome: string; args: Record<string, unknown> }> = [];
 let cliquesPendentes: Array<Record<string, unknown>> = [];
+let cliquesDoGoogle: Array<Record<string, unknown>> = [];
 let erroDosCliques: { message: string } | null = null;
 let primeiraMensagemId: string | null = "msg-1";
 let metadataDoContato: Record<string, unknown> | null = {};
@@ -145,6 +146,8 @@ function construtor(tabela: string, tipo: Operacao["tipo"], payload?: Record<str
     if (tabela === "meta_ads_click_refs" && tipo === "select") {
       return { data: cliquesPendentes, error: erroDosCliques };
     }
+    if (tabela === "google_ads_click_refs")
+      return { data: tipo === "select" ? cliquesDoGoogle : reservaVolta, error: null };
     if (tabela === "meta_ads_click_refs" && tipo === "update")
       return { data: reservaVolta, error: null };
     if (tabela === "messages") {
@@ -167,8 +170,7 @@ function construtor(tabela: string, tipo: Operacao["tipo"], payload?: Record<str
         error: null,
       };
     }
-    if (tabela === "ad_tracking_links")
-      return { data: linksDoBanco, error: null };
+    if (tabela === "ad_tracking_links") return { data: linksDoBanco, error: null };
     if (tabela === "ad_tracking_link_rodizio") return { data: filasDoBanco, error: null };
     if (tabela === "channel_sessions")
       return { data: { phone_number: numeroDaSessao }, error: null };
@@ -222,6 +224,7 @@ beforeEach(() => {
       tracking_link_id: "link-1",
     },
   ];
+  cliquesDoGoogle = [];
   linksDoBanco = [{ id: "link-1", whatsapp_e164: NUMERO }];
   filasDoBanco = [];
   erroDosCliques = null;
@@ -241,7 +244,9 @@ describe("a chave da empresa (doc 259): desligada de fábrica", () => {
     expect(origemPorHorarioLigada(null)).toBe(false);
     expect(origemPorHorarioLigada({})).toBe(false);
     expect(origemPorHorarioLigada({ conversions: {} })).toBe(false);
-    expect(origemPorHorarioLigada({ conversions: { site_origin_by_click_time: "true" } })).toBe(false);
+    expect(origemPorHorarioLigada({ conversions: { site_origin_by_click_time: "true" } })).toBe(
+      false,
+    );
     expect(origemPorHorarioLigada({ conversions: { site_origin_by_click_time: true } })).toBe(true);
   });
 
@@ -316,11 +321,16 @@ describe("casarOrigemPorHorario — com banco", () => {
     );
   });
 
-  it("ligada, o caso comum — nenhum clique pendente — custa a chave e UMA consulta de cliques", async () => {
+  it("ligada, o caso comum — nenhum clique pendente — custa a chave e as duas consultas de cliques", async () => {
     cliquesPendentes = [];
     await casarOrigemPorHorario(admin, ENTRADA);
 
-    expect(operacoes.map((o) => o.tabela)).toEqual(["organizations", "meta_ads_click_refs"]);
+    expect(operacoes.map((o) => o.tabela)).toEqual([
+      "organizations",
+      "meta_ads_click_refs",
+      // Fork: o clique do Google Ads no link com rodízio.
+      "google_ads_click_refs",
+    ]);
     expect(estampa()).toBeUndefined();
   });
 
@@ -404,8 +414,16 @@ describe("casarOrigemPorHorario — com banco", () => {
     });
     beforeEach(() => {
       linksDoBanco = [
-        { id: "l-links", whatsapp_e164: NUMERO, message_template: "Vim pela página do Super Links" },
-        { id: "l-pixel", whatsapp_e164: NUMERO, message_template: "Vim pela página do Super Pixel" },
+        {
+          id: "l-links",
+          whatsapp_e164: NUMERO,
+          message_template: "Vim pela página do Super Links",
+        },
+        {
+          id: "l-pixel",
+          whatsapp_e164: NUMERO,
+          message_template: "Vim pela página do Super Pixel",
+        },
       ];
       filasDoBanco = [fila("l-links"), fila("l-pixel")];
       cliquesPendentes = [
@@ -450,6 +468,32 @@ describe("casarOrigemPorHorario — com banco", () => {
       contatoCriadoEm = new Date(Date.now() - 86_400_000).toISOString();
       await comTexto("Vim pela página do Super Links");
       expect(updatesDeClique()).toHaveLength(0);
+    });
+
+    it("clique do Google Ads no rodízio dá a origem, sem levar o gclid à ficha", async () => {
+      cliquesPendentes = [];
+      cliquesDoGoogle = [
+        {
+          id: "g-1",
+          query_raw: { gclid: "G1", utm_campaign: "botao-comercial", utm_content: "capa" },
+          created_at: new Date(Date.now() - 30_000).toISOString(),
+          tracking_link_id: "l-links",
+          rodizio_telefone: NUMERO.replace("+", ""),
+        },
+      ];
+      await comTexto("Vim pela página do Super Links");
+      const metadata = (estampa()?.args as { p_metadata: Record<string, unknown> }).p_metadata;
+      expect(metadata).toMatchObject({
+        utm_source: "google",
+        utm_campaign: "botao-comercial",
+        utm_content: "capa",
+        origem_inferida_por: "horario",
+      });
+      expect(JSON.stringify(metadata)).not.toContain("G1");
+      const reserva = operacoes.find((o) => o.tipo === "update");
+      expect(reserva?.tabela).toBe("google_ads_click_refs");
+      const busca = operacoes.find((o) => o.tabela === "google_ads_click_refs");
+      expect(busca?.filtros).toContainEqual(["eq", "organization_id", "org-1"]);
     });
 
     it("mensagem do link em número que não está na fila dele: não é deste clique", async () => {

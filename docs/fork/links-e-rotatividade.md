@@ -15,7 +15,11 @@ Porta: Atendimento › Links e Rotatividade (`/app/links`), só na empresa com a
 
 `ad_rodizio_acessos` tem uma linha por acesso, com tipo (pessoa, robô, prévia, teste, varredura, excesso), UTMs, ids de anúncio, aparelho e a página de origem sem a busca. O IP não é gravado: `visitante` é um resumo que muda por empresa e por mês. Anonimizar ou excluir o contato limpa o visitante e o vínculo.
 
-Origem só com prova: UTM, id de anúncio ou página de onde veio. Sem prova, "Desconhecida".
+Origem só com prova: UTM, id de anúncio ou página de onde veio. Sem prova, "Desconhecida". Parâmetro repetido no endereço: vale o último, que é o da página (o do Super Links vem antes).
+
+Padrão das UTMs nas páginas: `utm_source` o site, `utm_medium` o tipo de página, `utm_campaign` o botão, `utm_content` a página. A análise separa e filtra pelos quatro cortes que importam: origem, campanha, página (9032) e link.
+
+A origem na ficha do contato vem de `lib/leads/origem-por-horario.ts`: contato novo, mensagem igual à do link, mesmo número, até 10 minutos. No clique do Google Ads só as UTMs vão para a ficha; `gclid` fica no clique, porque vira conversão.
 
 Conversa de clique é **estimada** (mesmo número, texto igual ao do link, até 10 minutos), porque a mensagem não leva código. Número externo não tem conversa no CRM.
 

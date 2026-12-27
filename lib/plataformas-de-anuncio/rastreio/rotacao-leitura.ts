@@ -61,6 +61,7 @@ export async function trafegoDoPeriodo(
     opcoes: {
       origem: chaves("origem"),
       campanha: chaves("campanha"),
+      conteudo: chaves("conteudo"),
       produto: chaves("produto"),
       link: chaves("link"),
       telefone: chaves("telefone"),

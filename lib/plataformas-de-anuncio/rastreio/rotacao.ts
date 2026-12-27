@@ -268,6 +268,7 @@ export function fatiaEsperada(grupo: GrupoDaRotacao): Map<string, number> {
 export const FILTROS = [
   "produto",
   "campanha",
+  "conteudo",
   "origem",
   "link",
   "telefone",
@@ -296,6 +297,7 @@ export interface Fatia {
 export type Eixo =
   | "origem"
   | "campanha"
+  | "conteudo"
   | "produto"
   | "link"
   | "telefone"
