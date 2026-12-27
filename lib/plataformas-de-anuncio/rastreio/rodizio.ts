@@ -41,7 +41,6 @@ import {
   type TipoDeAcesso,
 } from "./leitura-do-acesso";
 import { destinoDoLink } from "./links";
-import type { Intervalo } from "./periodo";
 import { whatsAppUrl } from "../pagina-de-captura";
 
 export const SLUG_DO_RODIZIO = /^[a-z0-9][a-z0-9-]{1,59}$/;
@@ -61,26 +60,13 @@ export const rodizioSchema = z
       // A mesma forma do CHECK do banco: `https:/x` passa no parser de URL e não aqui.
       .regex(/^https:\/\/\S+$/)
       .nullable(),
-    numeros: z
-      .array(z.uuid())
-      .max(30)
-      .refine((v) => new Set(v).size === v.length),
-    /** Telefones fora do CRM, só dígitos com o código do país. */
-    avulsos: z
-      .array(z.string().regex(/^[1-9][0-9]{7,14}$/))
-      .max(30)
-      .refine((v) => new Set(v).size === v.length),
-    pular_caidos: z.boolean(),
-    lote: z.number().int().min(1).max(1000),
     message_template: z.string().trim().min(1).max(900),
     use_case: z.enum(["site", "anuncio", "organico"]),
     enabled: z.boolean(),
-    /** Preenchido = a fila é a do grupo de rotação (migration 9029), e não a do link. */
-    grupo_id: z.uuid().nullable().default(null),
+    /** De qual grupo de rotação saem os números (migration 9029). */
+    grupo_id: z.uuid().nullable(),
   })
-  .refine(
-    (v) => v.destino_url !== null || v.grupo_id !== null || v.numeros.length + v.avulsos.length > 0,
-  );
+  .refine((v) => v.destino_url !== null || v.grupo_id !== null);
 export type RodizioInput = z.infer<typeof rodizioSchema>;
 
 export interface LinkComRodizio extends LinkRastreavel {
@@ -94,14 +80,6 @@ export interface LinkComRodizio extends LinkRastreavel {
   destino_url: string | null;
   /** Com grupo, `numeros` e `avulsos` são os do grupo, na ordem dele (migration 9029). */
   grupo_id: string | null;
-}
-
-export interface MetricasRodizio {
-  link_id: string;
-  cliques: number;
-  conversas: number;
-  negocios: number;
-  vendas: number;
 }
 
 const COLUNAS_DO_LINK =
@@ -175,7 +153,10 @@ export async function destinoDoRodizio(
   const gente = acesso.tipo === "humano";
   // Um id só para o clique que dá a origem do contato e para o registro do acesso.
   const id = randomUUID();
-  const registrar = (resultado: "redirecionado" | "contingencia", telefone: string | null) =>
+  const registrar = (
+    resultado: "redirecionado" | "contingencia" | "falha",
+    telefone: string | null,
+  ) =>
     registrarAcesso(admin, acesso, {
       id,
       organization_id: base.organization_id,
@@ -204,7 +185,10 @@ export async function destinoDoRodizio(
       detalhe: erroFila.message,
     });
     // Com grupo, o número reserva pode ser justamente o caído: a página tenta de novo sozinha.
-    if (rodizio.grupo_id) throw new Error(erroFila.message);
+    if (rodizio.grupo_id) {
+      await registrar("falha", null);
+      throw new Error(erroFila.message);
+    }
   }
   const telefone = (fila as { telefone: string }[] | null)?.[0]?.telefone;
   if (!telefone && rodizio.grupo_id) {
@@ -361,24 +345,4 @@ export async function listarLinksComRodizio(
       },
     ];
   });
-}
-
-export async function metricasDoRodizio(
-  admin: SupabaseClient,
-  org: string,
-  { inicio, fim }: Intervalo,
-): Promise<MetricasRodizio[]> {
-  const { data, error } = await admin.rpc("fn_metricas_links_rodizio", {
-    p_org: org,
-    p_inicio: inicio,
-    p_fim: fim,
-  });
-  if (error) throw new Error("Não foi possível ler as métricas dos links.");
-  return ((data ?? []) as MetricasRodizio[]).map((m) => ({
-    link_id: m.link_id,
-    cliques: Number(m.cliques),
-    conversas: Number(m.conversas),
-    negocios: Number(m.negocios),
-    vendas: Number(m.vendas),
-  }));
 }

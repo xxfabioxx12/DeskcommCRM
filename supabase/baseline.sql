@@ -101675,6 +101675,29 @@ begin
 end
 $portas$;
 
+-- Contato anonimizado ou excluído: o acesso fica para a conta, sem o resumo que
+-- ligaria os outros acessos da mesma pessoa.
+create or replace function public.fn_lgpd_limpar_visitante_do_acesso()
+returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.ad_rodizio_acessos set visitante = null
+   where contact_id = old.id and organization_id = old.organization_id and visitante is not null;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+revoke all on function public.fn_lgpd_limpar_visitante_do_acesso() from public, anon, authenticated;
+drop trigger if exists trg_contacts_anonimizado_limpa_visitante on public.contacts;
+create trigger trg_contacts_anonimizado_limpa_visitante
+  after update of is_anonymized on public.contacts
+  for each row when (new.is_anonymized is true and old.is_anonymized is distinct from true)
+  execute function public.fn_lgpd_limpar_visitante_do_acesso();
+drop trigger if exists trg_contacts_excluido_limpa_visitante on public.contacts;
+create trigger trg_contacts_excluido_limpa_visitante
+  before delete on public.contacts
+  for each row execute function public.fn_lgpd_limpar_visitante_do_acesso();
+
 drop trigger if exists trg_ad_rodizio_grupos_updated_at on public.ad_rodizio_grupos;
 create trigger trg_ad_rodizio_grupos_updated_at before update on public.ad_rodizio_grupos
   for each row execute function public.fn_set_updated_at();
@@ -101735,12 +101758,15 @@ $semear$;
 
 -- Os cliques já contados entram no registro novo com o mesmo id e a mesma hora. A
 -- UTM que o próprio link preenchia por falta de outra (site/organico + nome do
--- link) não é origem conhecida, e entra vazia.
+-- link) não é origem conhecida, e entra vazia. Mais de 10 links diferentes abertos
+-- em dois minutos é verificador automático, não gente: entra como varredura, fora
+-- da contagem e ainda consultável. A linha original não é tocada.
 insert into public.ad_rodizio_acessos(
-  id, organization_id, link_id, grupo_id, telefone, origem, origem_prova,
+  id, organization_id, link_id, grupo_id, telefone, tipo, origem, origem_prova,
   utm_source, utm_medium, utm_campaign, utm_content, utm_term, ids,
   contact_id, conversation_id, conversa_prova, criado_em)
 select c.id, c.organization_id, c.tracking_link_id, r.grupo_id, c.rodizio_telefone,
+       case when c.contact_id is null and v.links > 10 then 'varredura' else 'humano' end,
        case when p.do_link then null else coalesce(nullif(c.u->>'utm_source', ''), case when c.google then 'google' end) end,
        case when p.do_link then null when nullif(c.u->>'utm_source', '') is not null then 'utm' when c.google then 'anuncio' end,
        case when not p.do_link then nullif(c.u->>'utm_source', '') end,
@@ -101769,6 +101795,11 @@ select c.id, c.organization_id, c.tracking_link_id, r.grupo_id, c.rodizio_telefo
   cross join lateral (
     select not c.google and c.u->>'utm_source' in ('site', 'organico') and c.u->>'utm_campaign' = l.name as do_link
   ) p
+  cross join lateral (
+    select count(distinct m.tracking_link_id) as links from public.meta_ads_click_refs m
+     where m.organization_id = c.organization_id and m.tracking_link_id is not null
+       and m.created_at between c.created_at - interval '1 minute' and c.created_at + interval '1 minute'
+  ) v
 on conflict (id) do nothing;
 
 -- Quem pode receber clique agora, na ordem. O mesmo telefone em duas conexões (a
@@ -101852,6 +101883,59 @@ language sql volatile security definer set search_path = public as $$
   select count(*)::int from novos;
 $$;
 
+-- Entrega a vez e anda a fila, com o grupo travado: dois cliques juntos nunca pegam a mesma.
+create or replace function public.fn_rodizio_grupo_avancar(p_grupo uuid)
+returns table(numero_id uuid, telefone text)
+language plpgsql volatile security definer set search_path = public as $$
+declare v_vez record; v_pondera boolean;
+begin
+  select g.modo = 'ponderado' and g.ativo into v_pondera
+    from public.ad_rodizio_grupos g where g.id = p_grupo for update;
+  if not found then return; end if;
+  perform public.fn_rodizio_grupo_incluir_novos(p_grupo);
+  select * into v_vez from public.fn_rodizio_grupo_vez(p_grupo);
+  if not found then return; end if;
+  if v_pondera then
+    update public.ad_rodizio_membros m
+       set saldo = case when n.membro_id is null then 0
+                        else m.saldo + m.peso - case when m.id = v_vez.membro_id then n.soma::int else 0 end end
+      from public.ad_rodizio_membros b
+      left join (select d.membro_id, sum(d.peso) over () as soma
+                   from public.fn_rodizio_grupo_numeros(p_grupo) d where d.disponivel) n on n.membro_id = b.id
+     where b.id = m.id and m.grupo_id = p_grupo;
+  end if;
+  update public.ad_rodizio_grupos g
+     set ultima_ordem = v_vez.ordem, ultimo_membro_id = v_vez.membro_id, ultimo_em = clock_timestamp()
+   where g.id = p_grupo;
+  numero_id := v_vez.numero_id;
+  telefone := v_vez.telefone;
+  return next;
+end;
+$$;
+
+-- O botão "Testar rotatividade": roda a fila de verdade e desfaz. O bloco com
+-- exceção volta o banco ao que era; a variável com a resposta sobrevive.
+create or replace function public.fn_rodizio_simular(p_org uuid, p_grupo uuid, p_vezes integer)
+returns text[]
+language plpgsql volatile security definer set search_path = public as $$
+declare v_fones text[] := '{}'; v_fone text;
+begin
+  if not exists (select 1 from public.ad_rodizio_grupos g where g.id = p_grupo and g.organization_id = p_org) then
+    return null;
+  end if;
+  begin
+    for i in 1..least(greatest(p_vezes, 1), 50) loop
+      select a.telefone into v_fone from public.fn_rodizio_grupo_avancar(p_grupo) a;
+      exit when not found;
+      v_fones := v_fones || v_fone;
+    end loop;
+    raise exception using errcode = 'P0S01', message = 'simulação desfeita';
+  exception when sqlstate 'P0S01' then null;
+  end;
+  return v_fones;
+end;
+$$;
+
 -- A mesma assinatura da 9026: a imagem anterior continua funcionando com ela. Link
 -- com grupo anda na fila do grupo; sem linha de volta = ninguém disponível.
 create or replace function public.fn_rodizio_proximo_numero(p_link_id uuid, p_avancar boolean)
@@ -101860,7 +101944,6 @@ language plpgsql security definer set search_path = public as $$
 declare
   r public.ad_tracking_link_rodizio%rowtype;
   v_grupo uuid;
-  v_vez record;
   v_ids uuid[];
   v_fones text[];
   v_n integer;
@@ -101869,28 +101952,10 @@ begin
   select x.grupo_id into v_grupo from public.ad_tracking_link_rodizio x where x.link_id = p_link_id;
   if v_grupo is not null then
     if p_avancar then
-      perform 1 from public.ad_rodizio_grupos g where g.id = v_grupo for update;
-      perform public.fn_rodizio_grupo_incluir_novos(v_grupo);
+      return query select a.numero_id, a.telefone from public.fn_rodizio_grupo_avancar(v_grupo) a;
+    else
+      return query select x.numero_id, x.telefone from public.fn_rodizio_grupo_vez(v_grupo) x;
     end if;
-    select * into v_vez from public.fn_rodizio_grupo_vez(v_grupo);
-    if not found then return; end if;
-    if p_avancar then
-      if (select g.modo = 'ponderado' and g.ativo from public.ad_rodizio_grupos g where g.id = v_grupo) then
-        update public.ad_rodizio_membros m
-           set saldo = case when n.membro_id is null then 0
-                            else m.saldo + m.peso - case when m.id = v_vez.membro_id then n.soma::int else 0 end end
-          from public.ad_rodizio_membros b
-          left join (select d.membro_id, sum(d.peso) over () as soma
-                       from public.fn_rodizio_grupo_numeros(v_grupo) d where d.disponivel) n on n.membro_id = b.id
-         where b.id = m.id and m.grupo_id = v_grupo;
-      end if;
-      update public.ad_rodizio_grupos g
-         set ultima_ordem = v_vez.ordem, ultimo_membro_id = v_vez.membro_id, ultimo_em = clock_timestamp()
-       where g.id = v_grupo;
-    end if;
-    numero_id := v_vez.numero_id;
-    telefone := v_vez.telefone;
-    return next;
     return;
   end if;
 
@@ -101989,11 +102054,15 @@ begin
            count(*) filter (where tipo = 'humano' and criado_em >= now() - interval '7 days' and criado_em < now() - interval '1 hour') as semana,
            min(criado_em) filter (where tipo = 'humano') as primeiro,
            count(*) filter (where tipo = 'humano' and criado_em >= now() - interval '24 hours') as dia,
+           -- Só quem foi para número do CRM: a conversa do número externo não chega aqui.
+           count(*) filter (where tipo = 'humano' and criado_em >= now() - interval '24 hours' and exists (
+             select 1 from public.channel_sessions s where s.organization_id = p_org and s.archived_at is null
+                and regexp_replace(coalesce(s.phone_number, ''), '\D', '', 'g') = a.telefone)) as dia_no_crm,
            count(*) filter (where tipo = 'humano' and criado_em >= now() - interval '24 hours' and conversation_id is not null) as dia_conversas,
            count(*) filter (where tipo = 'humano' and criado_em >= now() - interval '24 hours' and utm_source is null) as dia_sem_utm,
            count(*) filter (where resultado = 'falha' and criado_em >= now() - interval '24 hours') as falhas,
            count(*) filter (where tipo = 'humano' and resultado = 'contingencia' and criado_em >= now() - interval '24 hours') as contingencias
-      from public.ad_rodizio_acessos where organization_id = p_org and criado_em >= now() - interval '7 days'
+      from public.ad_rodizio_acessos a where organization_id = p_org and criado_em >= now() - interval '7 days'
   )
   select jsonb_build_object(
     'agora', now(),
@@ -102062,7 +102131,7 @@ language sql stable security definer set search_path = public as $$
       from h where h.conversation_id is not null or h.contact_id is not null
      order by coalesce(h.conversation_id::text, h.contact_id::text), h.criado_em
   ), desfecho as materialized (
-    select c.id, c.origem, c.utm_campaign, c.telefone, c.contact_id, c.conversa_prova,
+    select c.id, c.link_id, c.origem, c.utm_campaign, c.telefone, c.contact_id, c.conversa_prova,
            exists (select 1 from public.crm_leads d where d.organization_id = p_org and d.contact_id = c.contact_id) as lead,
            resp.em as respondida_em, c.conversa_em,
            exists (select 1 from public.sales_events v
@@ -102090,9 +102159,11 @@ language sql stable security definer set search_path = public as $$
     union all select 'tipo', tipo, count(*) from a group by 2
     union all select 'resultado', resultado, count(*) from h group by 2
   ), feito as (
-    select 'origem' as eixo, coalesce(origem, '') as chave, count(*) as conversas, count(*) filter (where venda) as vendas from desfecho group by 2
-    union all select 'campanha', coalesce(utm_campaign, ''), count(*), count(*) filter (where venda) from desfecho group by 2
-    union all select 'telefone', coalesce(telefone, ''), count(*), count(*) filter (where venda) from desfecho group by 2
+    select e.eixo, e.chave, count(*) as conversas, count(*) filter (where d.lead) as leads, count(*) filter (where d.venda) as vendas
+      from desfecho d cross join lateral (values
+        ('origem', coalesce(d.origem, '')), ('campanha', coalesce(d.utm_campaign, '')),
+        ('telefone', coalesce(d.telefone, '')), ('link', d.link_id::text)) e(eixo, chave)
+     group by 1, 2
   )
   select jsonb_build_object(
     'cliques', (select count(*) from h),
@@ -102111,7 +102182,7 @@ language sql stable security definer set search_path = public as $$
       ) from desfecho),
     'cortes', coalesce((select jsonb_object_agg(e.eixo, e.linhas) from (
         select x.eixo, jsonb_agg(jsonb_build_object('chave', x.chave, 'cliques', x.cliques,
-                 'conversas', f.conversas, 'vendas', f.vendas) order by x.cliques desc, x.chave) as linhas
+                 'conversas', f.conversas, 'leads', f.leads, 'vendas', f.vendas) order by x.cliques desc, x.chave) as linhas
           from (select k.*, row_number() over (partition by k.eixo order by k.cliques desc, k.chave) as lugar from corte k) x
           left join feito f on f.eixo = x.eixo and f.chave = x.chave
          where x.lugar <= 1100
@@ -102145,7 +102216,8 @@ begin
     'fn_rodizio_grupo_numeros(uuid)', 'fn_rodizio_grupo_vez(uuid)', 'fn_rodizio_grupo_incluir_novos(uuid)',
     'fn_rodizio_proximo_numero(uuid, boolean)', 'fn_rodizio_acessos_contados(uuid, timestamptz, timestamptz, boolean)',
     'fn_rodizio_estado(uuid)', 'fn_rodizio_trafego(uuid, timestamptz, timestamptz, jsonb, boolean, boolean)',
-    'fn_rodizio_grupo_ordenar(uuid, uuid, uuid[])'
+    'fn_rodizio_grupo_ordenar(uuid, uuid, uuid[])', 'fn_rodizio_grupo_avancar(uuid)',
+    'fn_rodizio_simular(uuid, uuid, integer)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);

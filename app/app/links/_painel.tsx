@@ -1,8 +1,9 @@
 "use client";
 
-// Painel de Links (fork NODZ): cliques, links e números. A moldura: período,
-// filtros e abas. Cada aba mora no seu arquivo.
-import { useEffect, useState, useSyncExternalStore } from "react";
+// Links e Rotatividade (fork NODZ): a moldura com período e abas. Cada aba mora no
+// seu arquivo.
+import { useState, useSyncExternalStore } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -10,91 +11,87 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
-import type { NumeroDoRodizio } from "@/lib/plataformas-de-anuncio/rastreio/numeros-do-rodizio";
-import {
-  resumirCliques,
-  type CliquesDoPeriodo,
-} from "@/lib/plataformas-de-anuncio/rastreio/painel-de-cliques";
+import type { NumeroDoCrm } from "@/lib/plataformas-de-anuncio/rastreio/numeros-do-rodizio";
 import {
   diaDeSaoPaulo,
   type PedidoDePeriodo,
   type Periodo,
 } from "@/lib/plataformas-de-anuncio/rastreio/periodo";
-import type {
-  LinkComRodizio,
-  MetricasRodizio,
-} from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
-import { AbaDeCliques } from "./_cliques";
-import { CENTRAIS, SELETOR, type NumeroDoPainel } from "./_comum";
+import type { LinkComRodizio } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
+import type { EstadoDaRotacao } from "@/lib/plataformas-de-anuncio/rastreio/rotacao";
+import { AbaAoVivo } from "./_ao-vivo";
+import { CENTRAIS, SELETOR, useRotacao } from "./_comum";
+import { AbaDeHistorico } from "./_historico";
 import { AbaDeLinks } from "./_links";
-import { AbaDeNumeros } from "./_numeros";
+import { AbaDeRotacao } from "./_rotacao";
+import { AbaDeTrafego } from "./_trafego";
 
-const ABAS = ["cliques", "links", "numeros"];
-const subscribe = () => () => {};
+const ABAS = ["rotatividade", "links", "trafego", "ao-vivo", "historico"];
+/** Endereços guardados do painel antigo. */
+const ABAS_ANTIGAS: Record<string, string> = { cliques: "trafego", numeros: "rotatividade" };
+const semAssinatura = () => () => {};
 const unicos = (v: (string | null)[]) => [...new Set(v.filter((x): x is string => !!x))];
 
 export function PainelDeLinks({
   links,
-  metricas,
-  cliques,
-  cliquesAntes,
-  marcas,
+  estadoInicial,
   numeros,
-  gestao,
   alheios,
-  numerosIndisponiveis,
-  pedido,
-  abaInicial,
+  pedidoInicial,
+  abaInicial = "",
   podeCuidar,
+  podeZerar,
   idioma,
 }: {
   links: LinkComRodizio[] | null;
-  metricas: MetricasRodizio[] | null;
-  cliques: CliquesDoPeriodo | null;
-  cliquesAntes: CliquesDoPeriodo | null;
-  /** Os dias (ou horas) do período, inclusive os sem clique. */
-  marcas: string[];
-  numeros: NumeroDoPainel[];
-  gestao: NumeroDoRodizio[];
-  /** Links e números de outro setor: a pessoa vê, mas não muda. */
+  estadoInicial: EstadoDaRotacao | null;
+  /** Números do CRM que a pessoa pode pôr num grupo. */
+  numeros: NumeroDoCrm[];
+  /** Links e grupos de outro setor: a pessoa vê, mas não muda. */
   alheios: string[];
-  /** A leitura falhou: editar sem a lista apagaria os números do link. */
-  numerosIndisponiveis: boolean;
-  pedido: PedidoDePeriodo;
+  pedidoInicial: PedidoDePeriodo;
   abaInicial?: string;
-  /** Criar e editar link, fila e números. */
+  /** Criar e editar link, grupo e números. */
   podeCuidar: boolean;
+  podeZerar: boolean;
   idioma: Idioma;
 }) {
   const t = (v: string) => traduzir(v, idioma);
   const router = useRouter();
-  const [aba, setAba] = useState(ABAS.includes(abaInicial ?? "") ? abaInicial! : "cliques");
-  const [setor, setSetor] = useState("todos");
-  const [produto, setProduto] = useState("todos");
-  const [livre, setLivre] = useState(pedido.periodo === "livre");
-  const [de, setDe] = useState(pedido.de ?? diaDeSaoPaulo());
-  const [ate, setAte] = useState(pedido.ate ?? diaDeSaoPaulo());
+  const cliente = useQueryClient();
+  const pedida = ABAS_ANTIGAS[abaInicial] ?? abaInicial;
+  const [aba, setAba] = useState(ABAS.includes(pedida) ? pedida : "rotatividade");
+  const [pedido, setPedido] = useState(pedidoInicial);
+  const [livre, setLivre] = useState(pedidoInicial.periodo === "livre");
+  const [de, setDe] = useState(pedidoInicial.de ?? diaDeSaoPaulo());
+  const [ate, setAte] = useState(pedidoInicial.ate ?? diaDeSaoPaulo());
   const origin = useSyncExternalStore(
-    subscribe,
+    semAssinatura,
     () => window.location.origin,
     () => "",
   );
+  const rotacao = useRotacao(estadoInicial);
+  const estado = rotacao.data;
 
-  // Clique e queda de número chegam sozinhos: relê a cada minuto, só com a aba à vista.
-  useEffect(() => {
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, 60_000);
-    return () => clearInterval(id);
-  }, [router]);
+  /** Depois de gravar: a página relê os links, e as consultas abertas, os números. */
+  function atualizar() {
+    router.refresh();
+    void cliente.invalidateQueries({ queryKey: ["links"] });
+  }
 
-  const irPara = (query: string) => router.push(`/app/links?${query}&aba=${aba}`);
+  function abrirAba(nova: string) {
+    setAba(nova);
+    window.history.replaceState(null, "", `/app/links?aba=${nova}`);
+  }
+
   const periodos: [Periodo, string][] = [
     ["hoje", t("Hoje")],
     ["ontem", t("Ontem")],
     ["7d", t("Últimos 7 dias")],
+    ["15d", t("Últimos 15 dias")],
     ["30d", t("Últimos 30 dias")],
     ["mes", t("Este mês")],
+    ["mes_anterior", t("Mês anterior")],
     ["tudo", t("Todo o período")],
     ["livre", t("Escolher as datas")],
   ];
@@ -102,19 +99,14 @@ export function PainelDeLinks({
   const todos = links ?? [];
   const setores = unicos([...CENTRAIS, ...todos.map((l) => l.setor)]);
   const produtos = unicos(todos.map((l) => l.produto)).sort((a, b) => a.localeCompare(b));
-  const visiveis = todos.filter(
-    (l) =>
-      (setor === "todos" || l.setor === setor) && (produto === "todos" || l.produto === produto),
-  );
-  const resumo = cliques && links ? resumirCliques(visiveis, cliques, cliquesAntes, marcas) : null;
 
   return (
     <div className="space-y-5 p-4 md:p-6" data-testid="painel-de-links">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Links")}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("Links e Rotatividade")}</h1>
         <p className="text-sm text-muted-foreground">
           {t(
-            "Links curtos que revezam entre os números de WhatsApp ou levam a um endereço fixo. Robô de prévia não conta clique.",
+            "Um link público por grupo: cada clique vai para o próximo número disponível. Robô, prévia e teste não contam clique.",
           )}
         </p>
       </header>
@@ -124,150 +116,121 @@ export function PainelDeLinks({
           {t("Não foi possível ler os links. Atualize a página para tentar novamente.")}
         </p>
       )}
-      {numerosIndisponiveis && (
-        <p role="alert">
-          {t(
-            "Não foi possível ler os números do CRM, então a edição está travada. Atualize a página.",
-          )}
+      {rotacao.isError && (
+        <p role="alert" className="rounded-lg border bg-warning-bg p-3 text-sm text-warning-fg">
+          {t("A atualização automática falhou. Tentando de novo.")}
         </p>
       )}
 
-      <Tabs value={aba} onValueChange={setAba}>
+      <Tabs value={aba} onValueChange={abrirAba}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <TabsList>
-            <TabsTrigger value="cliques">{t("Cliques")}</TabsTrigger>
-            <TabsTrigger value="links">
-              {t("Links")} ({todos.length})
-            </TabsTrigger>
-            <TabsTrigger value="numeros">
-              {t("Números")} ({gestao.length})
-            </TabsTrigger>
-          </TabsList>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label={t("Período")}
-              className={SELETOR}
-              value={livre ? "livre" : pedido.periodo}
-              onChange={(e) => {
-                const escolhido = e.target.value;
-                setLivre(escolhido === "livre");
-                if (escolhido !== "livre") irPara(`periodo=${escolhido}`);
-              }}
-            >
-              {periodos.map(([v, rotulo]) => (
-                <option key={v} value={v}>
-                  {rotulo}
-                </option>
-              ))}
-            </select>
-            {livre && (
-              <form
-                className="flex items-center gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  irPara(`periodo=livre&de=${de}&ate=${ate}`);
+          <div className="max-w-full overflow-x-auto">
+            <TabsList>
+              <TabsTrigger value="rotatividade">{t("Rotatividade")}</TabsTrigger>
+              <TabsTrigger value="links">
+                {t("Links")} ({todos.length})
+              </TabsTrigger>
+              <TabsTrigger value="trafego">{t("Análise de Tráfego")}</TabsTrigger>
+              <TabsTrigger value="ao-vivo">{t("Cliques ao vivo")}</TabsTrigger>
+              <TabsTrigger value="historico">{t("Histórico")}</TabsTrigger>
+            </TabsList>
+          </div>
+          {(aba === "links" || aba === "trafego") && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={t("Período")}
+                className={SELETOR}
+                value={livre ? "livre" : pedido.periodo}
+                onChange={(e) => {
+                  const escolhido = e.target.value as Periodo;
+                  setLivre(escolhido === "livre");
+                  if (escolhido !== "livre") setPedido({ periodo: escolhido });
                 }}
               >
-                <Input
-                  type="date"
-                  aria-label={t("De")}
-                  required
-                  max={ate}
-                  value={de}
-                  onChange={(e) => setDe(e.target.value)}
-                />
-                <Input
-                  type="date"
-                  aria-label={t("Até")}
-                  required
-                  min={de}
-                  value={ate}
-                  onChange={(e) => setAte(e.target.value)}
-                />
-                <Button type="submit" variant="outline">
-                  {t("Aplicar")}
-                </Button>
-              </form>
-            )}
-            {/* Número atende vários links: setor e produto não o filtram. */}
-            {aba !== "numeros" && (
-              <>
-                {" "}
-                <select
-                  aria-label={t("Setor")}
-                  className={SELETOR}
-                  value={setor}
-                  onChange={(e) => setSetor(e.target.value)}
+                {periodos.map(([v, rotulo]) => (
+                  <option key={v} value={v}>
+                    {rotulo}
+                  </option>
+                ))}
+              </select>
+              {livre && (
+                <form
+                  className="flex flex-wrap items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setPedido({ periodo: "livre", de, ate });
+                  }}
                 >
-                  <option value="todos">{t("Todos os setores")}</option>
-                  {setores.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-                {produtos.length > 0 && (
-                  <select
-                    aria-label={t("Produto")}
-                    className={SELETOR}
-                    value={produto}
-                    onChange={(e) => setProduto(e.target.value)}
-                  >
-                    <option value="todos">{t("Todos os produtos")}</option>
-                    {produtos.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </>
-            )}
-          </div>
+                  <Input
+                    type="date"
+                    className="w-auto"
+                    aria-label={t("De")}
+                    required
+                    max={ate}
+                    value={de}
+                    onChange={(e) => setDe(e.target.value)}
+                  />
+                  <Input
+                    type="date"
+                    className="w-auto"
+                    aria-label={t("Até")}
+                    required
+                    min={de}
+                    value={ate}
+                    onChange={(e) => setAte(e.target.value)}
+                  />
+                  <Button type="submit" variant="outline">
+                    {t("Aplicar")}
+                  </Button>
+                </form>
+              )}
+            </div>
+          )}
         </div>
 
-        <TabsContent value="cliques" className="mt-5">
-          {resumo ? (
-            <AbaDeCliques
-              resumo={resumo}
-              links={visiveis}
-              gestao={gestao}
-              filtrado={setor !== "todos" || produto !== "todos"}
+        <TabsContent value="rotatividade" className="mt-5">
+          {estado ? (
+            <AbaDeRotacao
+              estado={estado}
+              numeros={numeros}
+              alheios={alheios}
+              setores={setores}
+              links={todos}
+              origin={origin}
+              podeCuidar={podeCuidar}
+              podeZerar={podeZerar}
+              onMudou={atualizar}
               t={t}
               idioma={idioma}
             />
           ) : (
-            links !== null && (
-              <p role="alert">
-                {t("Não foi possível ler os cliques. Atualize a página para tentar novamente.")}
-              </p>
-            )
+            <p role="alert">
+              {t("Não foi possível ler a rotação. Atualize a página para tentar novamente.")}
+            </p>
           )}
         </TabsContent>
         <TabsContent value="links" className="mt-5">
           <AbaDeLinks
-            links={visiveis}
-            vazio={links?.length === 0}
-            metricas={metricas}
-            numeros={numeros}
-            gestao={gestao}
+            links={todos}
+            estado={estado}
+            pedido={pedido}
             alheios={alheios}
             setores={setores}
             produtos={produtos}
             origin={origin}
             podeCuidar={podeCuidar}
+            onMudou={atualizar}
             t={t}
           />
         </TabsContent>
-        <TabsContent value="numeros" className="mt-5">
-          <AbaDeNumeros
-            gestao={gestao}
-            alheios={alheios}
-            links={todos}
-            cliques={cliques}
-            podeCuidar={podeCuidar}
-            t={t}
-          />
+        <TabsContent value="trafego" className="mt-5">
+          <AbaDeTrafego pedido={pedido} links={todos} estado={estado} t={t} idioma={idioma} />
+        </TabsContent>
+        <TabsContent value="ao-vivo" className="mt-5">
+          <AbaAoVivo links={todos} estado={estado} t={t} idioma={idioma} />
+        </TabsContent>
+        <TabsContent value="historico" className="mt-5">
+          <AbaDeHistorico podeZerar={podeZerar} onMudou={atualizar} t={t} idioma={idioma} />
         </TabsContent>
       </Tabs>
     </div>
