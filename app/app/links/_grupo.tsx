@@ -81,6 +81,7 @@ export function DialogoDoGrupo({
     modo: grupo?.modo ?? "igual",
     auto_incluir: grupo?.auto_incluir ?? true,
     pular_caidos: grupo?.pular_caidos ?? true,
+    fixar_dias: grupo?.fixar_dias ?? 30,
     contingencia_titulo: grupo?.contingencia_titulo ?? null,
     contingencia_mensagem: grupo?.contingencia_mensagem ?? null,
     contingencia_rotulo: grupo?.contingencia_rotulo ?? null,
@@ -172,6 +173,30 @@ export function DialogoDoGrupo({
             titulo={t("Rotação ligada")}
             ajuda={t("Desligada, todos os cliques vão para o número principal.")}
           />
+          <div>
+            <Label htmlFor="grupo-fixar">{t("Quem volta fala com o mesmo número por")}</Label>
+            <select
+              id="grupo-fixar"
+              className={`${SELETOR} w-full`}
+              value={form.fixar_dias}
+              onChange={(e) => setForm({ ...form, fixar_dias: Number(e.target.value) })}
+            >
+              <option value={0}>{t("Não lembrar: sempre o próximo da fila")}</option>
+              {[...new Set([1, 7, 30, 90, form.fixar_dias])]
+                .filter((d) => d > 0)
+                .sort((a, b) => a - b)
+                .map((d) => (
+                  <option key={d} value={d}>
+                    {d} {t(d === 1 ? "dia" : "dias")}
+                  </option>
+                ))}
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                "Vale no mesmo navegador. Se o número estiver fora da fila, a pessoa vai para o próximo. Para ver a rotação andar, use Testar rotatividade.",
+              )}
+            </p>
+          </div>
           <div>
             <Label htmlFor="grupo-modo">{t("Como distribuir")}</Label>
             <select

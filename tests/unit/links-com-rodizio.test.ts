@@ -95,6 +95,7 @@ const acesso = (tipo: AcessoRecebido["tipo"] = "humano", busca = ""): AcessoRece
   headers: new Headers({ "user-agent": HUMANO }),
   ip: "192.0.2.1",
   host: "crm.test",
+  lembrado: () => null,
 });
 
 describe("quem abriu o link", () => {
@@ -220,6 +221,47 @@ describe("destino do rodízio", () => {
     expect(destino).toMatchObject({ url: expect.stringContaining("https://wa.me/5551999990001") });
   });
 
+  const COM_GRUPO = { link_id: "link-1", grupo_id: "g1aaaaaa-0000", grupo: { fixar_dias: 30 } };
+
+  it("quem volta fala com o mesmo número, sem gastar a vez de ninguém", async () => {
+    const admin = adminFalso({ rodizio: COM_GRUPO, link: LINK, fila: "5551999990007" });
+    const volta = { ...acesso(), lembrado: () => "5551999990007" };
+    expect(await destinoDoRodizio(admin as never, "comercial", volta)).toMatchObject({
+      url: expect.stringContaining("https://wa.me/5551999990007"),
+      lembrar: { grupo: "g1aaaaaa-0000", telefone: "5551999990007", dias: 30 },
+    });
+    expect(admin.rpc.mock.calls).toEqual([
+      [
+        "fn_rodizio_numero_de_quem_volta",
+        { p_grupo: "g1aaaaaa-0000", p_telefone: "5551999990007" },
+      ],
+    ]);
+    // Continua sendo um clique de verdade.
+    expect(m.dest).toHaveBeenCalledOnce();
+    expect(admin.insert.mock.calls[0]![0]).toMatchObject({ tipo: "humano", retorno: true });
+  });
+
+  it("número lembrado fora da fila: segue para o próximo; teste e valor torto nem perguntam", async () => {
+    const proximo = [{ telefone: "5551999990002" }];
+    const admin = adminFalso({ rodizio: COM_GRUPO, link: LINK, fila: proximo });
+    admin.rpc.mockResolvedValueOnce({ data: null, error: null });
+    const volta = { ...acesso(), lembrado: () => "5551999990007" };
+    expect(await destinoDoRodizio(admin as never, "comercial", volta)).toMatchObject({
+      lembrar: { telefone: "5551999990002" },
+    });
+    expect(admin.insert.mock.calls[0]![0].retorno).toBe(false);
+
+    for (const caso of [
+      { ...acesso("teste"), lembrado: () => "5551999990007" },
+      { ...acesso(), lembrado: () => "x'; drop" },
+    ]) {
+      const outro = adminFalso({ rodizio: COM_GRUPO, link: LINK, fila: proximo });
+      await destinoDoRodizio(outro as never, "comercial", caso);
+      expect(outro.rpc).toHaveBeenCalledOnce();
+      expect(outro.rpc).toHaveBeenCalledWith("fn_rodizio_proximo_numero", expect.anything());
+    }
+  });
+
   it("grupo sem ninguém disponível mostra a contingência, nunca o número reserva", async () => {
     const admin = adminFalso({
       rodizio: {
@@ -310,6 +352,25 @@ describe("rota /r/<slug>", () => {
     expect(r.status).toBe(302);
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(r.headers.get("location")).toContain("https://wa.me/");
+  });
+
+  it("guarda no navegador só o número do vendedor, e só para esta rota", async () => {
+    m.admin.mockReturnValue(
+      adminFalso({
+        rodizio: { link_id: "link-1", grupo_id: "abcdef12-0000", grupo: { fixar_dias: 7 } },
+        link: LINK,
+        fila: [{ telefone: "5551999990001" }],
+      }),
+    );
+    const r = await GET(req("comercial"), { params: Promise.resolve({ slug: "comercial" }) });
+    const cookie = r.headers.get("set-cookie")!;
+    expect(cookie).toContain("atendente_abcdef12=5551999990001;");
+    for (const parte of ["Path=/r", "Max-Age=604800", "HttpOnly", "Secure", "SameSite=lax"])
+      expect(cookie).toContain(parte);
+    const teste = await GET(req("comercial?teste=1"), {
+      params: Promise.resolve({ slug: "comercial" }),
+    });
+    expect(teste.headers.get("set-cookie")).toBeNull();
   });
 
   it("slug inválido não consulta o banco", async () => {

@@ -43,9 +43,9 @@ export function haQuanto(quando: string | null, agora: string, t: Tradutor): str
   if (s < 60) return t("agora há pouco");
   const min = Math.floor(s / 60);
   const h = Math.floor(min / 60);
-  const [n, unidade] =
-    min < 60 ? [min, "min"] : h < 48 ? [h, "h"] : [Math.floor(h / 24), t("dias")];
-  return `${t("há")} ${n} ${unidade}`;
+  if (min < 60) return t("há {n} min").replace("{n}", String(min));
+  if (h < 48) return t("há {n} h").replace("{n}", String(h));
+  return t("há {n} dias").replace("{n}", String(Math.floor(h / 24)));
 }
 
 export function horario(iso: string, idioma: Idioma, comSegundos = false): string {

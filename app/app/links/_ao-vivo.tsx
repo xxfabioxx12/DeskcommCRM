@@ -88,6 +88,7 @@ export function AbaAoVivo({
     [t("Produto"), linkDe(a.link_id)?.produto],
     [t("Destino"), destino(a)],
     [t("Resultado"), resultado(a)],
+    [t("Voltou ao mesmo número"), a.retorno ? t("Sim") : null],
     [t("Origem"), a.origem ?? t("Desconhecida")],
     ["utm_source", a.utm_source],
     ["utm_medium", a.utm_medium],
@@ -118,6 +119,7 @@ export function AbaAoVivo({
           onChange={(e) => setVista(e.target.value)}
         >
           <option value="gente">{t("Só pessoas")}</option>
+          <option value="falhas">{t("Falhas e contingência")}</option>
           <option value="automaticos">{t("Robôs e prévias")}</option>
           <option value="testes">{t("Testes internos")}</option>
           <option value="todos">{t("Tudo")}</option>

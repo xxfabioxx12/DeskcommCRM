@@ -32,3 +32,11 @@ A rota atende 40 acessos por vez e segura o resto na memória. Sem isso, 1.000 c
 ## Testes
 
 `tests/unit/links-com-rodizio.test.ts`, `tests/unit/links-vagas.test.ts` e `pnpm test:db tests/invariants/fork-9029-grupos-de-rotacao.test.ts`.
+
+## Quem volta fala com o mesmo número (migration 9030)
+
+- O navegador guarda, em um cookie só de `/r`, o telefone do vendedor que recebeu a pessoa. Nada do cliente é guardado. O prazo é `ad_rodizio_grupos.fixar_dias` (padrão 30; 0 desliga).
+- O valor do cookie não é confiado: `fn_rodizio_numero_de_quem_volta` só o aceita se o número está na fila do grupo naquele momento. Número caído, pausado ou tirado: a pessoa vai para o próximo, e a lembrança muda.
+- O retorno conta como clique, fica com `ad_rodizio_acessos.retorno = true`, não gasta a vez de ninguém e não entra no alerta de distribuição desequilibrada.
+- Outro navegador ou aparelho é outra pessoa para o link: não há como saber sem coletar dado pessoal.
+- Para ver a rotação andar, use "Testar rotatividade": abrir o mesmo link várias vezes no mesmo navegador cai sempre no mesmo número.

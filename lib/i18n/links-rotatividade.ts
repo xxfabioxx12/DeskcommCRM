@@ -1,5 +1,30 @@
 /** Os textos de Links e Rotatividade (fork NODZ, migration 9029). A chave é o português. */
 const ES: Record<string, string> = {
+  "há {n} dias": "hace {n} días",
+  "Falhas e contingência": "Fallas y contingencia",
+  "Voltou ao mesmo número": "Volvió al mismo número",
+  "Quem volta fala com o mesmo número por": "Quien vuelve habla con el mismo número por",
+  "Quem volta fala com o mesmo número": "Quien vuelve habla con el mismo número",
+  "Não lembrar: sempre o próximo da fila": "No recordar: siempre el próximo de la fila",
+  "Vale no mesmo navegador. Se o número estiver fora da fila, a pessoa vai para o próximo. Para ver a rotação andar, use Testar rotatividade.":
+    "Vale en el mismo navegador. Si el número está fuera de la fila, la persona va al próximo. Para ver avanzar la rotación, usa Probar la rotación.",
+  "Cliques reais": "Clics reales",
+  "aberturas por pessoas": "aperturas por personas",
+  "Cliques únicos": "Clics únicos",
+  "pessoas diferentes, estimativa": "personas diferentes, estimación",
+  Redirecionados: "Redirigidos",
+  "chegaram ao destino": "llegaron al destino",
+  "na página de contingência": "en la página de contingencia",
+  "estimativa, só números do CRM": "estimación, solo números del CRM",
+  "receberam resposta": "recibieron respuesta",
+  Testes: "Pruebas",
+  "fora da conta": "fuera del conteo",
+  Automáticos: "Automáticos",
+  "robôs e prévias, fora da conta": "robots y vistas previas, fuera del conteo",
+  "Do clique ao atendimento": "Del clic a la atención",
+  "Todos os grupos": "Todos los grupos",
+  "Tipos de acesso": "Tipos de acceso",
+  "Links ativos": "Enlaces activos",
   "A atualização automática falhou. Tentando de novo.":
     "La actualización automática falló. Reintentando.",
   "A contagem recomeça da data escolhida. Os cliques antigos continuam guardados, aparecem em “Incluir o que foi zerado” e a zeragem pode ser desfeita no Histórico.":
@@ -278,7 +303,6 @@ const ES: Record<string, string> = {
   "dos cliques": "de los clics",
   estimadas: "estimadas",
   "externo, que o CRM não verifica": "externo, que el CRM no verifica",
-  há: "hace",
   "mudou a ordem": "cambió el orden",
   "mudou os percentuais": "cambió los porcentajes",
   próximo: "próximo",

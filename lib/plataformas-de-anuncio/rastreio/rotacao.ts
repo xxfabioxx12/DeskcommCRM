@@ -44,6 +44,8 @@ export interface GrupoDaRotacao {
   modo: "igual" | "ponderado";
   auto_incluir: boolean;
   pular_caidos: boolean;
+  /** Por quantos dias quem volta fala com o mesmo número (migration 9030). 0 = sempre o próximo. */
+  fixar_dias: number;
   contingencia_titulo: string | null;
   contingencia_mensagem: string | null;
   contingencia_rotulo: string | null;
@@ -95,6 +97,7 @@ export const grupoSchema = z.object({
   modo: z.enum(["igual", "ponderado"]),
   auto_incluir: z.boolean(),
   pular_caidos: z.boolean(),
+  fixar_dias: z.number().int().min(0).max(365),
   contingencia_titulo: texto(120),
   contingencia_mensagem: texto(600),
   contingencia_rotulo: texto(60),
@@ -340,6 +343,8 @@ export interface AcessoAoVivo {
   telefone: string | null;
   tipo: string;
   resultado: "redirecionado" | "contingencia" | "falha";
+  /** Voltou para o mesmo número, sem gastar a vez de ninguém. */
+  retorno: boolean;
   origem: string | null;
   origem_prova: string | null;
   utm_source: string | null;

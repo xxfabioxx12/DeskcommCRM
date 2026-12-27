@@ -41,6 +41,9 @@ async function ehVarredura(ip: string | null, slug: string, userAgent: string | 
   return true;
 }
 
+/** Um cookie por grupo, só nesta rota, com o telefone do vendedor. Nada do cliente. */
+const nomeDaLembranca = (grupo: string) => `atendente_${grupo.slice(0, 8)}`;
+
 export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   const slug = (await ctx.params).slug.toLowerCase();
   if (!SLUG_DO_RODIZIO.test(slug)) return comIdDaRequisicao(paginaDeSaida(null), req);
@@ -76,6 +79,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
         headers: req.headers,
         ip,
         host: req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? host,
+        lembrado: (grupo) => req.cookies.get(nomeDaLembranca(grupo))?.value ?? null,
       }),
     );
   } catch (e) {
@@ -106,6 +110,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
     paginaDeSaida(destino.tipo === "abrir" ? destino.url : null),
     req,
   );
+  if (destino.tipo === "abrir" && destino.lembrar) {
+    const { grupo, telefone, dias } = destino.lembrar;
+    response.cookies.set(nomeDaLembranca(grupo), telefone, {
+      path: "/r",
+      maxAge: dias * 86_400,
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+    });
+  }
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   return response;

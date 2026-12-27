@@ -217,6 +217,43 @@ describe("olhar não mexe", () => {
   });
 });
 
+describe("quem volta fala com o mesmo número", () => {
+  const lembrado = (n: number, fone = FONE(n)) =>
+    sql(`select coalesce(public.fn_rodizio_numero_de_quem_volta('${GRUPO}','${fone}'),'nada');`).trim();
+
+  it("vale enquanto ele puder receber, e não anda a fila", () => {
+    expect(proximo()).toBe(FONE(1));
+    expect(lembrado(1)).toBe(FONE(1));
+    expect(proximo()).toBe(FONE(2));
+    status(1, "STOPPED");
+    expect(lembrado(1)).toBe("nada");
+    status(1, "WORKING");
+    pausar(FONE(1));
+    expect(lembrado(1)).toBe("nada");
+    pausar(FONE(1), false);
+    expect(lembrado(1)).toBe(FONE(1));
+  });
+
+  it("número de fora do grupo, lembrança desligada ou rotação desligada: vai para a fila", () => {
+    expect(lembrado(50)).toBe("nada");
+    expect(lembrado(0, "5511900000000")).toBe("nada");
+    grupo("fixar_dias = 0");
+    expect(lembrado(1)).toBe("nada");
+    grupo("fixar_dias = 30, ativo = false");
+    expect(lembrado(1)).toBe("nada");
+  });
+
+  it("o retorno conta como clique, mas não no equilíbrio da fila", () => {
+    acesso({});
+    acesso({});
+    sql(`update public.ad_rodizio_acessos set retorno = true where id = (select id from public.ad_rodizio_acessos where organization_id = '${GOV_ORG}' limit 1);`);
+    const v = JSON.parse(sql(`select public.fn_rodizio_estado('${GOV_ORG}');`));
+    const g = v.grupos.find((x: { id: string }) => x.id === GRUPO);
+    expect(g.fixar_dias).toBe(30);
+    expect(g.numeros[0]).toMatchObject({ cliques: 2, hoje: 2, dia: 1 });
+  });
+});
+
 describe("zerar é contar a partir de", () => {
   const zerar = (escopo: string, alvo: string | null, desde = "now()") =>
     sql(`insert into public.ad_rodizio_zeragens(organization_id,escopo,alvo,desde)

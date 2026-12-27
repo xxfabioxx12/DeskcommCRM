@@ -41,6 +41,7 @@ import {
 import { haQuanto, horario, nomeDoNumero, telefoneLegivel, type Tradutor } from "./_comum";
 import { useGravar } from "./_gravar";
 import { DialogoDeNumero, DialogoDeTeste, DialogoDoGrupo } from "./_grupo";
+import { ResumoDoAtendimento } from "./_resumo";
 import { DialogoDeZerar } from "./_zerar";
 
 const SAUDE: Record<Saude, { icone: string; rotulo: string }> = {
@@ -128,6 +129,7 @@ export function AbaDeRotacao({
     { rotulo: t("Desconectados"), valor: n(doCrm.length - conectados) },
     { rotulo: t("Pausados"), valor: n(unicos.filter((x) => x.pausado).length) },
     { rotulo: t("Grupos de rotação ativos"), valor: n(ativos.length) },
+    { rotulo: t("Links ativos"), valor: n(links.filter((l) => l.enabled).length) },
     {
       rotulo: t("Média de cliques por número"),
       valor: unicos.length > 0 ? n(Math.round(estado.total / unicos.length)) : "—",
@@ -203,6 +205,8 @@ export function AbaDeRotacao({
           </div>
         ))}
       </dl>
+
+      <ResumoDoAtendimento grupos={estado.grupos} t={t} idioma={idioma} />
 
       {estado.grupos.length === 0 && (
         <p className="text-sm text-muted-foreground">
@@ -318,6 +322,12 @@ function CartaoDoGrupo({
             {g.auto_incluir && g.setor && (
               <Badge variant="neutral">
                 {t("Número novo entra sozinho")}: {g.setor}
+              </Badge>
+            )}
+            {g.ativo && g.fixar_dias > 0 && (
+              <Badge variant="neutral">
+                {t("Quem volta fala com o mesmo número")}: {g.fixar_dias}{" "}
+                {t(g.fixar_dias === 1 ? "dia" : "dias")}
               </Badge>
             )}
             {!g.pular_caidos && (

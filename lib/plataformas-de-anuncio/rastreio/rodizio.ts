@@ -98,10 +98,17 @@ async function lerComNovaTentativa<T>(
 }
 
 export type DestinoDoAcesso =
-  | { tipo: "abrir"; url: string }
+  | { tipo: "abrir"; url: string; lembrar?: NumeroLembrado }
   | { tipo: "contingencia"; contingencia: Contingencia }
   /** Link inexistente ou desligado. */
   | { tipo: "nada" };
+
+/** O que o navegador guarda para a pessoa voltar ao mesmo número (migration 9030). */
+export interface NumeroLembrado {
+  grupo: string;
+  telefone: string;
+  dias: number;
+}
 
 /** O que a rota já sabe do acesso, antes de ir ao banco. */
 export interface AcessoRecebido {
@@ -111,6 +118,8 @@ export interface AcessoRecebido {
   ip: string | null;
   /** Host deste CRM: vir dele mesmo não é origem. */
   host: string | null;
+  /** O telefone que este navegador guardou para o grupo. */
+  lembrado: (grupo: string) => string | null;
 }
 
 /** O destino de quem abriu `/r/<slug>`. Só gente anda na fila e vira clique; robô,
@@ -126,7 +135,7 @@ export async function destinoDoRodizio(
     admin
       .from("ad_tracking_link_rodizio")
       .select(
-        "link_id,destino_url,grupo_id,grupo:ad_rodizio_grupos(contingencia_titulo,contingencia_mensagem,contingencia_rotulo,contingencia_url)",
+        "link_id,destino_url,grupo_id,grupo:ad_rodizio_grupos(fixar_dias,contingencia_titulo,contingencia_mensagem,contingencia_rotulo,contingencia_url)",
       )
       .eq("slug", slug)
       .maybeSingle(),
@@ -137,7 +146,8 @@ export async function destinoDoRodizio(
     link_id: string;
     destino_url: string | null;
     grupo_id: string | null;
-    grupo: Record<`contingencia_${keyof Contingencia}`, string | null> | null;
+    grupo:
+      ({ fixar_dias: number } & Record<`contingencia_${keyof Contingencia}`, string | null>) | null;
   };
   const link = await lerComNovaTentativa(() =>
     admin
@@ -156,6 +166,7 @@ export async function destinoDoRodizio(
   const registrar = (
     resultado: "redirecionado" | "contingencia" | "falha",
     telefone: string | null,
+    retorno = false,
   ) =>
     registrarAcesso(admin, acesso, {
       id,
@@ -164,6 +175,7 @@ export async function destinoDoRodizio(
       grupo_id: rodizio.destino_url ? null : rodizio.grupo_id,
       telefone,
       resultado,
+      retorno,
     });
 
   if (rodizio.destino_url) {
@@ -175,10 +187,10 @@ export async function destinoDoRodizio(
     return { tipo: "abrir", url: rodizio.destino_url };
   }
 
-  const { data: fila, error: erroFila } = await admin.rpc("fn_rodizio_proximo_numero", {
-    p_link_id: base.id,
-    p_avancar: gente,
-  });
+  const deAntes = await numeroDeQuemVolta(admin, acesso, rodizio.grupo_id);
+  const { data: fila, error: erroFila } = deAntes
+    ? { data: [{ telefone: deAntes }], error: null }
+    : await admin.rpc("fn_rodizio_proximo_numero", { p_link_id: base.id, p_avancar: gente });
   if (erroFila) {
     logger.error("[rastreio.rodizio] fila indisponível", {
       linkId: base.id,
@@ -217,12 +229,36 @@ export async function destinoDoRodizio(
           { id, rodizio_telefone: digitos },
         )
       : null,
-    registrar("redirecionado", digitos),
+    registrar("redirecionado", digitos, deAntes !== null),
   ]);
   return {
     tipo: "abrir",
     url: whatsAppUrl(`+${digitos}`, mensagemDoRodizio(base.message_template)),
+    ...(gente && rodizio.grupo_id && rodizio.grupo?.fixar_dias
+      ? { lembrar: { grupo: rodizio.grupo_id, telefone: digitos, dias: rodizio.grupo.fixar_dias } }
+      : {}),
   };
+}
+
+/** Falha aqui só perde a lembrança: a pessoa segue para o próximo da fila. */
+async function numeroDeQuemVolta(
+  admin: SupabaseClient,
+  acesso: AcessoRecebido,
+  grupo: string | null,
+): Promise<string | null> {
+  // Teste, robô e prévia veem o próximo da fila, não a lembrança do navegador.
+  if (!grupo || !["humano", "excesso", "varredura"].includes(acesso.tipo)) return null;
+  const guardado = acesso.lembrado(grupo);
+  if (!guardado || !/^[0-9]{8,15}$/.test(guardado)) return null;
+  const { data, error } = await admin.rpc("fn_rodizio_numero_de_quem_volta", {
+    p_grupo: grupo,
+    p_telefone: guardado,
+  });
+  if (error) {
+    logger.warn("[rastreio.rodizio] número de quem volta não lido", { detalhe: error.message });
+    return null;
+  }
+  return (data as string | null) || null;
 }
 
 /** Falha aqui perde a estatística, nunca o cliente. */

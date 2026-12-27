@@ -162,6 +162,7 @@ export async function salvarGrupoDeRotacao(input: GrupoInput): Promise<Resultado
       modo: campos.modo,
       auto_incluir: campos.auto_incluir,
       pular_caidos: campos.pular_caidos,
+      fixar_dias: campos.fixar_dias,
     },
   );
   return { ok: true, id: grupoId };

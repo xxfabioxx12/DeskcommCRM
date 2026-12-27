@@ -33,6 +33,7 @@ import {
   useTrafego,
   type Tradutor,
 } from "./_comum";
+import { QuadroDeAcessos } from "./_resumo";
 
 const DIAS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
 const APARELHO: Record<string, string> = {
@@ -412,6 +413,15 @@ export function AbaDeTrafego({
           </div>
         ))}
       </dl>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">{t("Tipos de acesso")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <QuadroDeAcessos dados={atual} t={t} idioma={idioma} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-3">

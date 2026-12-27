@@ -70,12 +70,13 @@ export async function trafegoDoPeriodo(
 }
 
 const COLUNAS =
-  "id,link_id,grupo_id,telefone,tipo,resultado,origem,origem_prova,utm_source,utm_medium,utm_campaign,utm_content,utm_term,utm_id,ids,referencia,dispositivo,sistema,navegador,pais,estado,cidade,conversation_id,conversa_em,conversa_prova,criado_em";
+  "id,link_id,grupo_id,telefone,tipo,resultado,retorno,origem,origem_prova,utm_source,utm_medium,utm_campaign,utm_content,utm_term,utm_id,ids,referencia,dispositivo,sistema,navegador,pais,estado,cidade,conversation_id,conversa_em,conversa_prova,criado_em";
 
-export const VISTAS_AO_VIVO = ["gente", "automaticos", "testes", "todos"] as const;
+export const VISTAS_AO_VIVO = ["gente", "falhas", "automaticos", "testes", "todos"] as const;
 export type VistaAoVivo = (typeof VISTAS_AO_VIVO)[number];
 const TIPOS: Record<VistaAoVivo, string[] | null> = {
   gente: ["humano"],
+  falhas: ["humano"],
   automaticos: ["robo", "previa", "varredura", "excesso"],
   testes: ["teste"],
   todos: null,
@@ -101,6 +102,7 @@ export async function acessosAoVivo(
     .limit(pedido.limite + 1);
   const tipos = TIPOS[pedido.vista];
   if (tipos) q = q.in("tipo", tipos);
+  if (pedido.vista === "falhas") q = q.neq("resultado", "redirecionado");
   if (pedido.intervalo?.inicio) q = q.gte("criado_em", pedido.intervalo.inicio);
   if (pedido.intervalo?.fim) q = q.lt("criado_em", pedido.intervalo.fim);
   if (pedido.cursor) {
