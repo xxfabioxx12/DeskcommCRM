@@ -226,6 +226,22 @@ describe("rota /r/<slug>", () => {
     expect(m.dest).not.toHaveBeenCalled();
   });
 
+  it("quem abre a lista toda em um minuto chega ao destino, sem contar", async () => {
+    m.rate.mockImplementation(async (balde: string) => ({
+      allowed: !balde.startsWith("rodizio-varredura:"),
+    }));
+    m.admin.mockReturnValue(
+      adminFalso({
+        rodizio: { link_id: "link-1" },
+        link: LINK,
+        fila: [{ telefone: "5551999990001" }],
+      }),
+    );
+    const r = await GET(req("comercial"), { params: Promise.resolve({ slug: "comercial" }) });
+    expect(r.headers.get("location")).toContain("https://wa.me/5551999990001");
+    expect(m.dest).not.toHaveBeenCalled();
+  });
+
   it("banco fora do ar não vira link morto: tenta de novo e a página recarrega sozinha", async () => {
     let falhas = 2;
     const fixo = { link_id: "link-1", destino_url: "https://exemplo.com/a" };

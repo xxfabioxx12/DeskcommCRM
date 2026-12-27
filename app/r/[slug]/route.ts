@@ -15,6 +15,20 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Verificador de links com cara de navegador abre a lista toda em segundos (72
+ * cliques em 58 s em 27/12/2026). Gente não abre mais de 6 links diferentes por
+ * minuto: daí em diante o acesso segue para o destino, mas não conta.
+ */
+async function ehVarredura(ip: string | null, slug: string, userAgent: string | null) {
+  if (!ip) return false;
+  const primeiraVez = (await checkRateLimit(`rodizio-visto:${slug}:${ip}`, 1, 60)).allowed;
+  if (!primeiraVez || (await checkRateLimit(`rodizio-varredura:${ip}`, 6, 60)).allowed)
+    return false;
+  logger.warn("[rastreio.rodizio] varredura de links: acesso não contado", { slug, userAgent });
+  return true;
+}
+
 export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   const slug = (await ctx.params).slug.toLowerCase();
   if (!SLUG_DO_RODIZIO.test(slug)) return comIdDaRequisicao(paginaDeSaida(null), req);
@@ -34,7 +48,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   // `?teste=1` é o botão Testar do painel: abre o destino sem contar clique nem
   // gastar a vez de um número.
   const teste = new URL(req.url).searchParams.get("teste") === "1";
-  const semContar = teste || !contaClique || ehRobo(req.headers.get("user-agent"));
+  const semContar =
+    teste ||
+    !contaClique ||
+    ehRobo(req.headers.get("user-agent")) ||
+    (await ehVarredura(ip, slug, req.headers.get("user-agent")));
   let destino: string | null;
   try {
     destino = await destinoDoRodizio(
