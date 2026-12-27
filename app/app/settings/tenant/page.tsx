@@ -1,4 +1,6 @@
 import { ConfigurarChatBarbearia } from "./_chat-barbearia";
+import { ConfigurarInboxSimples } from "./_inbox-simples";
+import { inboxSimplesLigado } from "@/lib/inbox/inbox-simples";
 import { AssistenteDaEmpresaForm } from "./_assistente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -137,6 +139,12 @@ export default async function TenantSettingsPage() {
         <ConfigurarChatBarbearia
           key={`chat-${activeOrg.orgId}`}
           initial={chatBarbeariaLigado(row.settings)}
+        />
+      )}
+      {row && (
+        <ConfigurarInboxSimples
+          key={`inbox-${activeOrg.orgId}`}
+          initial={inboxSimplesLigado(row.settings)}
         />
       )}
       {ofereceAssistente && (

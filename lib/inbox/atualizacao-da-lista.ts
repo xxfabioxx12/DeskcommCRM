@@ -5,6 +5,7 @@ import type {
   ConversationWithContact,
 } from "@/hooks/inbox/useConversationsRealtime";
 import { comandoDaConversa } from "@/lib/inbox/comando-da-conversa";
+import { casaComResposta } from "@/lib/inbox/inbox-simples";
 import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas/messaging";
 import { marcadoresEscolhidos } from "@/lib/inbox/marcador-da-conversa";
 
@@ -181,6 +182,8 @@ export function julgarAtualizacao(
   // `exclude_archived` (aba Todas, #5619): a rota faz `neq("status", "archived")`,
   // então só a arquivada sai — a fechada continua.
   if (filtros.exclude_archived && atual.status === "archived") return "sai";
+
+  if (!casaComResposta(atual, filtros)) return "sai";
 
   if (filtros.assigned_to === "me") {
     // A lista já era a minha. Dono trocado não decide daqui: "Minhas" também traz

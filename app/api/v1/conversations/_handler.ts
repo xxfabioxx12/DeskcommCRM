@@ -26,6 +26,7 @@ import {
 import { ORDEM_DA_ESPERA, ehAFila, comPreFiltroDoComando } from "@/lib/inbox/comando-da-conversa";
 import { aplicarMarcadores } from "@/lib/inbox/marcador-da-conversa";
 import { exigirControleDaConversa } from "@/lib/inbox/controle-da-conversa";
+import { casaComResposta } from "@/lib/inbox/inbox-simples";
 import { podeVerPessoal } from "@/lib/inbox/pessoal";
 
 // O escape da gramática do `or=` mora na régua única (`lib/inbox/termo-de-busca`);
@@ -124,6 +125,10 @@ const SELECT_COLS = `
 // desde a spec 21; uma segunda cópia divergiria na primeira condição nova.
 export { podeVerPessoal };
 
+/** Varredura do Inbox simples: até 2.000 conversas por pedido; o resto vem no "Carregar mais". */
+const LOTE_DA_VARREDURA = 200;
+const MAXIMO_DE_LOTES = 10;
+
 interface CursorPayload {
   sort: string | null;
   id: string;
@@ -208,13 +213,19 @@ export async function listConversationsHandler(
     : ({ ascending: false, nullsFirst: false } as const);
   const asc = isQueue && !filaPelasRecentes;
 
+  // Cópia NODZ (Inbox simples): "sem resposta" compara duas colunas, e o
+  // PostgREST só compara coluna com valor. A lista é lida em lotes e filtrada
+  // aqui, com o cursor andando pela ÚLTIMA LINHA LIDA: nenhuma página fica curta
+  // escondendo que há mais.
+  const varreResposta = q.resposta === "pendente" || q.resposta === "respondida";
+
   let query = supabase
     .from("conversations")
     .select(SELECT_COLS)
     .eq("organization_id", ctx.organization_id)
     .order(sortCol, ordem)
     .order("id", { ascending: asc })
-    .limit(q.limit + 1);
+    .limit(varreResposta ? LOTE_DA_VARREDURA : q.limit + 1);
 
   /**
    * Os casamentos no TEXTO das mensagens, por conversa (#1355).
@@ -284,6 +295,8 @@ export async function listConversationsHandler(
   if (q.exclude_archived) {
     query = query.neq("status", "archived");
   }
+  if (q.resposta === "pendente") query = query.not("last_inbound_at", "is", null);
+  if (q.resposta === "respondida") query = query.not("last_outbound_at", "is", null);
   if (q.closed_since) query = query.gte("service_closed_at", q.closed_since);
   if (q.channel_session_id) query = query.eq("channel_session_id", q.channel_session_id);
   if (ctx.numerosDoSetorEscolhido) query = query.in("channel_session_id", [...ctx.numerosDoSetorEscolhido]);
@@ -616,6 +629,23 @@ export async function listConversationsHandler(
     }
   }
 
+  const avancarPara = (c: CursorPayload) => {
+    const op = asc ? "gt" : "lt";
+    if (c.sort) {
+      query = query.or(
+        `${sortCol}.${op}.${c.sort},and(${sortCol}.eq.${c.sort},id.${op}.${c.id})`,
+      );
+    } else {
+      // Página já na região de sort NULL (nulls last): pagina só por id.
+      query = query.is(sortCol, null);
+      query = asc ? query.gt("id", c.id) : query.lt("id", c.id);
+    }
+  };
+  const cursorDaLinha = (linha: Conversation): CursorPayload => ({
+    sort: (linha[sortCol] as string | null) ?? null,
+    id: linha.id,
+  });
+
   if (q.cursor) {
     const c = decodeCursor(q.cursor);
     if (!c) {
@@ -627,24 +657,31 @@ export async function listConversationsHandler(
         traduzir("Cursor inválido.", ctx.idioma ?? "pt-BR"),
       );
     }
-    const op = asc ? "gt" : "lt";
-    if (c.sort) {
-      query = query.or(
-        `${sortCol}.${op}.${c.sort},and(${sortCol}.eq.${c.sort},id.${op}.${c.id})`,
-      );
-    } else {
-      // Página já na região de sort NULL (nulls last): pagina só por id.
-      query = query.is(sortCol, null);
-      query = asc ? query.gt("id", c.id) : query.lt("id", c.id);
+    avancarPara(c);
+  }
+
+  let rows: Conversation[] = [];
+  /** A última linha LIDA quando a varredura parou no teto, com mais por ler. */
+  let parouEm: Conversation | null = null;
+  for (let lote = 1; ; lote++) {
+    const { data, error } = await query;
+    if (error) {
+      throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
     }
+    const lidas = (data ?? []) as unknown as Conversation[];
+    if (!varreResposta) {
+      rows = lidas;
+      break;
+    }
+    rows.push(...lidas.filter((linha) => casaComResposta(linha, q)));
+    const ultima = lidas[lidas.length - 1];
+    if (!ultima || lidas.length < LOTE_DA_VARREDURA || rows.length > q.limit) break;
+    if (lote === MAXIMO_DE_LOTES) {
+      parouEm = ultima;
+      break;
+    }
+    avancarPara(cursorDaLinha(ultima));
   }
-
-  const { data, error } = await query;
-  if (error) {
-    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
-  }
-
-  const rows = (data ?? []) as unknown as Conversation[];
   // O TRECHO vai só nas linhas DESTA página: a consulta que o produz é limitada
   // ao teto de conversas, e inventar trecho para quem não está aqui seria pior
   // que não mostrar nenhum.
@@ -656,13 +693,10 @@ export async function listConversationsHandler(
   }
   const hasMore = rows.length > q.limit;
   const page = hasMore ? rows.slice(0, q.limit) : rows;
-  const last = page[page.length - 1];
-  const cursor =
-    hasMore && last
-      ? encodeCursor({ sort: (last[sortCol] as string | null) ?? null, id: last.id })
-      : null;
+  const last = hasMore ? page[page.length - 1] : parouEm;
+  const cursor = last ? encodeCursor(cursorDaLinha(last)) : null;
 
-  return { conversations: page, cursor, has_more: hasMore };
+  return { conversations: page, cursor, has_more: hasMore || parouEm !== null };
 }
 
 // ---------------------------------------------------------------------------

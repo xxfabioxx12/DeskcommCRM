@@ -144,7 +144,7 @@ describe("G1 — «Iniciar conversa» na linha da busca", () => {
 
 describe("G2 — a linha «Ordem:» cabe em 272 px", () => {
   const layout = fonte("components/inbox/InboxLayout.tsx");
-  const inicioDoBloco = layout.indexOf('{filterValue.tab === "unassigned" && (');
+  const inicioDoBloco = layout.indexOf('{filterValue.tab === "unassigned" && !inboxSimples && (');
   const ordem = layout.slice(inicioDoBloco, inicioDoBloco + 4000);
 
   it("o rótulo «Ordem:» vira só texto para leitor de tela", () => {

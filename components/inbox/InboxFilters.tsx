@@ -41,6 +41,8 @@ import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { roleAtLeast, type Role, type VisibilityMode } from "@/lib/auth/types";
 import { SeletorDeAtendente } from "@/components/inbox/SeletorDeAtendente";
 import { DialogoDasAbas } from "@/components/inbox/DialogoDasAbas";
+import { FiltrosSimples } from "./FiltrosSimples";
+import type { SituacaoSimples } from "@/lib/inbox/inbox-simples";
 import type { Sector } from "@/hooks/team/useSectors";
 import { abasPadrao, faixaDaPessoa, type AbaDaPessoa } from "@/lib/inbox/abas-da-inbox";
 
@@ -139,6 +141,8 @@ export interface InboxFiltersValue {
    * seletor que muda a tela sem mudar a lista seria pior que seletor nenhum.
    */
   sector_id?: string;
+  /** Inbox simples: o segundo seletor. Ausente = "Ambos". */
+  situacao?: SituacaoSimples;
 }
 
 /**
@@ -271,6 +275,8 @@ interface Props {
    * continua sem saber de permissão nem de rota: isto é só um lugar na linha.
    */
   acaoDaBusca?: ReactNode;
+  /** Troca as abas pelos dois seletores do Inbox simples (opt-in da organização). */
+  simples?: boolean;
 }
 
 export function InboxFilters({
@@ -279,6 +285,7 @@ export function InboxFilters({
   filas: filasDaOrganizacao,
   abasIniciais,
   acaoDaBusca,
+  simples = false,
 }: Props) {
   const t = useT();
   const [abasDaPessoa, setAbasDaPessoa] = useState<AbaDaPessoa[]>(() => abasIniciais ?? abasPadrao());
@@ -956,6 +963,26 @@ export function InboxFilters({
       )}
     </>
   );
+
+  if (simples) {
+    return (
+      <FiltrosSimples
+        value={value}
+        onChange={onChange}
+        permitidas={permitidas}
+        busca={searchInput}
+        onBusca={setSearchInput}
+        onLimparBusca={() => {
+          limparBusca();
+          campoDeBusca.current?.focus();
+        }}
+        campoRef={campoDeBusca}
+        filtrosAtivos={filtrosAtivos}
+        seletores={seletoresDeFiltro}
+        acaoDaBusca={acaoDaBusca}
+      />
+    );
+  }
 
   return (
     <div className="border-b border-border bg-background">

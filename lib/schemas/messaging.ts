@@ -553,6 +553,13 @@ export const listConversationsQuerySchema = z.object({
    * fechada hoje com mensagem antiga ficaria fora dos 100 do Painel de atendimento.
    */
   closed_since: z.string().datetime().optional(),
+  /**
+   * Cópia NODZ, Inbox simples: quem foi respondido e quem não foi.
+   * `todas` não recorta; só pede a lista por conversa recente, inclusive a sem dono.
+   */
+  resposta: z.enum(["todas", "pendente", "respondida"]).optional(),
+  /** Com `resposta=pendente`: só quem espera desde antes deste instante (atrasados). */
+  esperando_antes_de: z.string().datetime().optional(),
   assigned_to: z.union([z.string().uuid(), z.literal("me"), z.literal("unassigned")]).optional(),
   channel_session_id: z.string().uuid().optional(),
   /** Cópia NODZ: o setor inteiro, pelo nome. O servidor resolve os números dele. */

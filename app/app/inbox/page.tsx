@@ -1,4 +1,5 @@
 import { chatBarbeariaLigado } from "@/lib/barbearia/config";
+import { inboxSimplesLigado } from "@/lib/inbox/inbox-simples";
 import "./chat-barbearia.css";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -41,6 +42,7 @@ export default async function InboxPage({
     .maybeSingle();
   // Falha de leitura mantém o chat original disponível; nunca interrompe o atendimento.
   const visualBarbearia = chatBarbeariaLigado(organizacao?.settings);
+  const inboxSimples = inboxSimplesLigado(organizacao?.settings);
   const { id, rascunho } = await searchParams;
   // A preferência do painel do contato recolhido é lida AQUI, no servidor, pelo
   // mesmo motivo do `sidebar_collapsed` (`app/app/layout.tsx`): sem isto o
@@ -99,6 +101,7 @@ export default async function InboxPage({
   return (
     <InboxLayout
       visualBarbearia={visualBarbearia}
+      inboxSimples={inboxSimples}
       initialSelectedId={id ?? null}
       rascunho={avisoDeRascunho}
       painelRecolhidoInicial={painelRecolhido}

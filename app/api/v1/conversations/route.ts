@@ -112,6 +112,9 @@ async function responderLista(
     exclude_finished: url.searchParams.get("exclude_finished") === "true" ? true : undefined,
     exclude_archived: url.searchParams.get("exclude_archived") === "true" ? true : undefined,
     closed_since: url.searchParams.get("closed_since") ?? undefined,
+    // Cópia NODZ: os filtros do Inbox simples.
+    resposta: url.searchParams.get("resposta") ?? undefined,
+    esperando_antes_de: url.searchParams.get("esperando_antes_de") ?? undefined,
     assigned_to: url.searchParams.get("assigned_to") ?? undefined,
     // QUEM MANDA na conversa (migration 0203) — o filtro das abas Fila e
     // Automático. Faltar aqui é a MESMA rotura que o `tag` teve logo abaixo: o
