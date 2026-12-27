@@ -16,7 +16,10 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import type { EstadoDaRotacao } from "@/lib/plataformas-de-anuncio/rastreio/rotacao";
-import { usoDoNumero, type UsoDoNumero } from "@/lib/plataformas-de-anuncio/rastreio/uso-na-rotacao";
+import {
+  usoDoNumero,
+  type UsoDoNumero,
+} from "@/lib/plataformas-de-anuncio/rastreio/uso-na-rotacao";
 
 /** Mesma chave do painel de Links: as duas telas dividem a leitura. */
 export function useRotacaoDosNumeros() {
@@ -43,9 +46,7 @@ export function NumeroNosLinks({
   const uso = usoDoNumero(estado, numeroId);
   if (uso.length === 0)
     return (
-      <p className="text-xs text-muted-foreground">
-        {t("Não recebe cliques de nenhum link.")}
-      </p>
+      <p className="text-xs text-muted-foreground">{t("Não recebe cliques de nenhum link.")}</p>
     );
   const eu = estado.grupos.flatMap((g) => g.numeros).find((n) => n.numero_id === numeroId);
   const pausado = eu?.pausado ?? false;
@@ -96,7 +97,11 @@ export function ListaDeUso({ uso }: { uso: readonly UsoDoNumero[] }) {
             <summary className="cursor-pointer">
               {t("Grupo")} {u.grupo}: {u.links.length} {t(u.links.length === 1 ? "link" : "links")},{" "}
               {u.outros_disponiveis}{" "}
-              {t(u.outros_disponiveis === 1 ? "outro número disponível" : "outros números disponíveis")}
+              {t(
+                u.outros_disponiveis === 1
+                  ? "outro número disponível"
+                  : "outros números disponíveis",
+              )}
             </summary>
             <ul className="mt-1 list-disc pl-5 text-muted-foreground">
               {u.links.map((l) => (
@@ -116,13 +121,12 @@ export function ListaDeUso({ uso }: { uso: readonly UsoDoNumero[] }) {
 export function AvisoDosLinks({ uso }: { uso: readonly UsoDoNumero[] | null | undefined }) {
   const t = useT();
   if (uso === undefined) return null;
-  if (uso === null)
-    return <p>{t("Não foi possível conferir quais links usam este número.")}</p>;
+  if (uso === null) return <p>{t("Não foi possível conferir quais links usam este número.")}</p>;
   if (uso.length === 0) return <p>{t("Nenhum link usa este número.")}</p>;
   const criticos = uso.filter((u) => u.links.length > 0 && u.outros_disponiveis === 0);
   return (
     <div className="space-y-2">
-      <p>{t("Ele sai da distribuição destes links; os outros números continuam recebendo:")}</p>
+      <p>{t("Ele sai da distribuição destes links:")}</p>
       <ListaDeUso uso={uso} />
       {criticos.length > 0 && (
         <p role="alert" className="rounded-md bg-error-bg p-3 text-error-fg">

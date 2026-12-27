@@ -4,8 +4,7 @@ const ES: Record<string, string> = {
   "Atenção: é o último número disponível do grupo":
     "Atención: es el último número disponible del grupo",
   Desconectar: "Desconectar",
-  "Ele sai da distribuição destes links; os outros números continuam recebendo:":
-    "Sale de la distribución de estos enlaces; los otros números siguen recibiendo:",
+  "Ele sai da distribuição destes links:": "Sale de la distribución de estos enlaces:",
   "Este é o número oficial da empresa. Só um administrador pode mexer nele.":
     "Este es el número oficial de la empresa. Solo un administrador puede modificarlo.",
   "Este é o último número disponível de um grupo de links. Ponha outro número no grupo antes, ou confirme que quer remover assim mesmo.":
