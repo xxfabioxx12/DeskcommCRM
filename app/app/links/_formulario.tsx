@@ -21,7 +21,7 @@ import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import { mensagemDoRodizio } from "@/lib/plataformas-de-anuncio/rastreio/contrato";
 import type { LinkComRodizio, RodizioInput } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
 import { lerAvulsos } from "@/lib/plataformas-de-anuncio/rastreio/telefone-avulso";
-import { nomeDoNumero, SELETOR, type NumeroDoPainel } from "./_comum";
+import { nomeDoNumero, SELETOR, setorDoNumero, type NumeroDoPainel } from "./_comum";
 
 const VAZIO: RodizioInput = {
   name: "",
@@ -108,6 +108,11 @@ export function FormularioDoLink({
         ? form.numeros.filter((n) => n !== id)
         : [...form.numeros, id],
     });
+  }
+
+  function marcarSetor(setor: string) {
+    const ids = numeros.filter((n) => setorDoNumero(n) === setor).map((n) => n.id);
+    setForm({ ...form, numeros: [...new Set([...form.numeros, ...ids])] });
   }
 
   function mover(id: string, passo: -1 | 1) {
@@ -273,6 +278,21 @@ export function FormularioDoLink({
                     )}
                   </p>
                 )}
+                <div className="flex flex-wrap gap-2">
+                  {[...new Set(numeros.map((n) => setorDoNumero(n)).filter((s) => s !== null))].map(
+                    (s) => (
+                      <Button
+                        key={s}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => marcarSetor(s)}
+                      >
+                        {t("Marcar todos")}: {s}
+                      </Button>
+                    ),
+                  )}
+                </div>
                 {numeros.length === 0 && (
                   <p className="text-sm text-muted-foreground">
                     {t("Nenhum número conectado nesta organização.")}

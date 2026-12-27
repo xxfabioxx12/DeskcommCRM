@@ -16,6 +16,11 @@ export function nomeDoNumero(n: NumeroDoPainel | undefined): string {
   return final ? `…${final}` : "Sem telefone";
 }
 
+/** "Comercial · 1509" é do Comercial: a mesma regra de `setorDoNome`, que é do servidor. */
+export function setorDoNumero(n: NumeroDoPainel): string | null {
+  return /^(.+?) · /.exec(n.display_name ?? "")?.[1]?.trim() ?? null;
+}
+
 /** +55 51 99999-0001 para ler; número de outro país fica como está. */
 export function telefoneLegivel(digitos: string): string {
   const br = /^55(\d{2})(\d{4,5})(\d{4})$/.exec(digitos);
