@@ -14,15 +14,32 @@
  * simultâneos não pegam a mesma posição, e número caído ou arquivado sai da
  * fila na hora, sem cron.
  *
+ * Com `grupo_id` (migration 9029), a fila é a do grupo: links diferentes do mesmo
+ * grupo andam juntos, número novo entra sozinho e, sem ninguém disponível, a
+ * pessoa vê a página de contingência em vez de um número caído.
+ *
  * Com `destino_url`, o link não reveza: leva a um endereço fixo (canal do
  * WhatsApp, página de compra) e só conta o clique.
  */
+import { randomUUID } from "node:crypto";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { channelBrand } from "@/lib/channels/presentation";
+import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import type { Contingencia } from "./contingencia";
 import { mensagemDoRodizio, type LinkRastreavel } from "./contrato";
+import {
+  aparelhoDe,
+  localDe,
+  origemDe,
+  parametrosDoClique,
+  referenciaDe,
+  visitanteDe,
+  type TipoDeAcesso,
+} from "./leitura-do-acesso";
 import { destinoDoLink } from "./links";
 import type { Intervalo } from "./periodo";
 import { whatsAppUrl } from "../pagina-de-captura";
@@ -58,8 +75,12 @@ export const rodizioSchema = z
     message_template: z.string().trim().min(1).max(900),
     use_case: z.enum(["site", "anuncio", "organico"]),
     enabled: z.boolean(),
+    /** Preenchido = a fila é a do grupo de rotação (migration 9029), e não a do link. */
+    grupo_id: z.uuid().nullable().default(null),
   })
-  .refine((v) => v.destino_url !== null || v.numeros.length + v.avulsos.length > 0);
+  .refine(
+    (v) => v.destino_url !== null || v.grupo_id !== null || v.numeros.length + v.avulsos.length > 0,
+  );
 export type RodizioInput = z.infer<typeof rodizioSchema>;
 
 export interface LinkComRodizio extends LinkRastreavel {
@@ -71,6 +92,8 @@ export interface LinkComRodizio extends LinkRastreavel {
   pular_caidos: boolean;
   lote: number;
   destino_url: string | null;
+  /** Com grupo, `numeros` e `avulsos` são os do grupo, na ordem dele (migration 9029). */
+  grupo_id: string | null;
 }
 
 export interface MetricasRodizio {
@@ -79,16 +102,6 @@ export interface MetricasRodizio {
   conversas: number;
   negocios: number;
   vendas: number;
-}
-
-/** Robôs que abrem o link só para montar a prévia (WhatsApp, Facebook, Telegram...).
- * Não contam clique nem andam na fila — senão cada link colado num grupo
- * gastaria a vez de um número. Telegram, Slack e Discord se anunciam como "...Bot"
- * na prévia; o nome sozinho é o navegador de dentro do aplicativo, que é gente. */
-const ROBO =
-  /bot\b|crawl|spider|preview|facebookexternalhit|meta-externalagent|whatsapp\/|curl\/|wget|python-requests|headless/i;
-export function ehRobo(userAgent: string | null): boolean {
-  return !userAgent || ROBO.test(userAgent);
 }
 
 const COLUNAS_DO_LINK =
@@ -106,66 +119,155 @@ async function lerComNovaTentativa<T>(
   }
 }
 
-/** O destino de quem abriu `/r/<slug>`. `null` = link inexistente ou desligado.
- * `semContar` (robô de prévia, ou acima do limite) recebe o destino sem gravar
- * clique nem andar na fila. LANÇA quando o banco não responde: é diferente de
- * link inexistente, e quem chama precisa saber. */
+export type DestinoDoAcesso =
+  | { tipo: "abrir"; url: string }
+  | { tipo: "contingencia"; contingencia: Contingencia }
+  /** Link inexistente ou desligado. */
+  | { tipo: "nada" };
+
+/** O que a rota já sabe do acesso, antes de ir ao banco. */
+export interface AcessoRecebido {
+  tipo: TipoDeAcesso;
+  search: URLSearchParams;
+  headers: Headers;
+  ip: string | null;
+  /** Host deste CRM: vir dele mesmo não é origem. */
+  host: string | null;
+}
+
+/** O destino de quem abriu `/r/<slug>`. Só gente anda na fila e vira clique; robô,
+ * prévia, teste e excesso recebem o destino e ficam registrados à parte. LANÇA
+ * quando o banco não responde: é diferente de link inexistente, e quem chama
+ * precisa saber. */
 export async function destinoDoRodizio(
   admin: SupabaseClient,
   slug: string,
-  search: URLSearchParams,
-  semContar: boolean,
-  headers?: Headers,
-): Promise<string | null> {
-  const rodizio = await lerComNovaTentativa(() =>
+  acesso: AcessoRecebido,
+): Promise<DestinoDoAcesso> {
+  const achado = await lerComNovaTentativa(() =>
     admin
       .from("ad_tracking_link_rodizio")
-      .select("link_id,destino_url")
+      .select(
+        "link_id,destino_url,grupo_id,grupo:ad_rodizio_grupos(contingencia_titulo,contingencia_mensagem,contingencia_rotulo,contingencia_url)",
+      )
       .eq("slug", slug)
       .maybeSingle(),
   );
-  if (!rodizio) return null;
+  if (!achado) return { tipo: "nada" };
 
-  const { link_id: linkId, destino_url: destinoFixo } = rodizio as {
+  const rodizio = achado as unknown as {
     link_id: string;
     destino_url: string | null;
+    grupo_id: string | null;
+    grupo: Record<`contingencia_${keyof Contingencia}`, string | null> | null;
   };
   const link = await lerComNovaTentativa(() =>
     admin
       .from("ad_tracking_links")
       .select(COLUNAS_DO_LINK)
-      .eq("id", linkId)
+      .eq("id", rodizio.link_id)
       .eq("enabled", true)
       .maybeSingle(),
   );
-  if (!link) return null;
+  if (!link) return { tipo: "nada" };
 
   const base = link as LinkRastreavel;
-  if (destinoFixo) {
+  const gente = acesso.tipo === "humano";
+  // Um id só para o clique que dá a origem do contato e para o registro do acesso.
+  const id = randomUUID();
+  const registrar = (resultado: "redirecionado" | "contingencia", telefone: string | null) =>
+    registrarAcesso(admin, acesso, {
+      id,
+      organization_id: base.organization_id,
+      link_id: base.id,
+      grupo_id: rodizio.destino_url ? null : rodizio.grupo_id,
+      telefone,
+      resultado,
+    });
+
+  if (rodizio.destino_url) {
     // `destinoDoLink` grava o clique; o endereço de WhatsApp que ele devolve não interessa aqui.
-    if (!semContar) await destinoDoLink(admin, base, search, headers);
-    return destinoFixo;
+    await Promise.all([
+      gente ? destinoDoLink(admin, base, acesso.search, acesso.headers, { id }) : null,
+      registrar("redirecionado", null),
+    ]);
+    return { tipo: "abrir", url: rodizio.destino_url };
   }
+
   const { data: fila, error: erroFila } = await admin.rpc("fn_rodizio_proximo_numero", {
     p_link_id: base.id,
-    p_avancar: !semContar,
+    p_avancar: gente,
   });
   if (erroFila) {
-    logger.error("[rastreio.rodizio] fila indisponível; usando o número reserva", {
+    logger.error("[rastreio.rodizio] fila indisponível", {
       linkId: base.id,
       detalhe: erroFila.message,
     });
+    // Com grupo, o número reserva pode ser justamente o caído: a página tenta de novo sozinha.
+    if (rodizio.grupo_id) throw new Error(erroFila.message);
   }
   const telefone = (fila as { telefone: string }[] | null)?.[0]?.telefone;
-  const numero = telefone ? `+${telefone.replace(/\D/g, "")}` : base.whatsapp_e164;
+  if (!telefone && rodizio.grupo_id) {
+    await registrar("contingencia", null);
+    return {
+      tipo: "contingencia",
+      contingencia: {
+        titulo: rodizio.grupo?.contingencia_titulo ?? null,
+        mensagem: rodizio.grupo?.contingencia_mensagem ?? null,
+        rotulo: rodizio.grupo?.contingencia_rotulo ?? null,
+        url: rodizio.grupo?.contingencia_url ?? null,
+      },
+    };
+  }
+  const digitos = (telefone ?? base.whatsapp_e164).replace(/\D/g, "");
 
   // `destinoDoLink` grava o clique; o endereço que ele devolve leva o `[ref:]`, e não é usado.
-  if (!semContar)
-    await destinoDoLink(admin, { ...base, whatsapp_e164: numero }, search, headers, {
-      // Qual número recebeu o clique, para o painel somar por número (migration 9026).
-      rodizio_telefone: numero.replace(/\D/g, ""),
+  await Promise.all([
+    gente
+      ? destinoDoLink(
+          admin,
+          { ...base, whatsapp_e164: `+${digitos}` },
+          acesso.search,
+          acesso.headers,
+          // Qual número recebeu o clique, para o painel somar por número (migration 9026).
+          { id, rodizio_telefone: digitos },
+        )
+      : null,
+    registrar("redirecionado", digitos),
+  ]);
+  return {
+    tipo: "abrir",
+    url: whatsAppUrl(`+${digitos}`, mensagemDoRodizio(base.message_template)),
+  };
+}
+
+/** Falha aqui perde a estatística, nunca o cliente. */
+async function registrarAcesso(
+  admin: SupabaseClient,
+  acesso: AcessoRecebido,
+  campos: Record<string, unknown> & { organization_id: string; link_id: string },
+): Promise<void> {
+  const ua = acesso.headers.get("user-agent");
+  const { utm, ids } = parametrosDoClique(acesso.search);
+  const referencia = referenciaDe(acesso.headers, acesso.host);
+  const { origem, prova } = origemDe(utm.utm_source, ids, referencia);
+  const { error } = await admin.from("ad_rodizio_acessos").insert({
+    ...campos,
+    tipo: acesso.tipo,
+    ...utm,
+    ids,
+    origem,
+    origem_prova: prova,
+    referencia,
+    ...aparelhoDe(ua),
+    ...localDe(acesso.headers),
+    visitante: visitanteDe(env.INTERNAL_SECRET, campos.organization_id, acesso.ip, ua),
+  });
+  if (error)
+    logger.error("[rastreio.rodizio] acesso não registrado", {
+      linkId: campos.link_id,
+      detalhe: error.message,
     });
-  return whatsAppUrl(numero, mensagemDoRodizio(base.message_template));
 }
 
 /**
@@ -202,23 +304,38 @@ export async function listarLinksComRodizio(
   admin: SupabaseClient,
   org: string,
 ): Promise<LinkComRodizio[]> {
-  const { data: filas, error } = await admin
-    .from("ad_tracking_link_rodizio")
-    .select("link_id,slug,setor,produto,numeros,avulsos,pular_caidos,lote,destino_url")
-    .eq("organization_id", org);
-  if (error) throw new Error("Não foi possível ler os links.");
-  const linhas = (filas ?? []) as {
-    link_id: string;
-    slug: string;
-    setor: string | null;
-    produto: string | null;
-    numeros: string[];
-    avulsos: string[];
-    pular_caidos: boolean;
-    lote: number;
-    destino_url: string | null;
-  }[];
+  type Fila = Pick<
+    LinkComRodizio,
+    | "slug"
+    | "setor"
+    | "produto"
+    | "numeros"
+    | "avulsos"
+    | "pular_caidos"
+    | "lote"
+    | "destino_url"
+    | "grupo_id"
+  > & { link_id: string };
+  const [{ data: filas, error }, { data: membros, error: erroMembros }] = await Promise.all([
+    admin
+      .from("ad_tracking_link_rodizio")
+      .select("link_id,slug,setor,produto,numeros,avulsos,pular_caidos,lote,destino_url,grupo_id")
+      .eq("organization_id", org),
+    admin
+      .from("ad_rodizio_membros")
+      .select("grupo_id,numero_id,avulso")
+      .eq("organization_id", org)
+      .eq("removido", false)
+      .order("ordem", { ascending: true }),
+  ]);
+  if (error || erroMembros) throw new Error("Não foi possível ler os links.");
+  const linhas = (filas ?? []) as Fila[];
   if (linhas.length === 0) return [];
+  const doGrupo = (membros ?? []) as {
+    grupo_id: string;
+    numero_id: string | null;
+    avulso: string | null;
+  }[];
   const { data: links, error: erroLinks } = await admin
     .from("ad_tracking_links")
     .select(COLUNAS_DO_LINK)
@@ -232,8 +349,17 @@ export async function listarLinksComRodizio(
   return ((links ?? []) as LinkRastreavel[]).flatMap((l) => {
     const r = linhas.find((x) => x.link_id === l.id);
     if (!r) return [];
-    const { slug, setor, produto, numeros, avulsos, pular_caidos, lote, destino_url } = r;
-    return [{ ...l, slug, setor, produto, numeros, avulsos, pular_caidos, lote, destino_url }];
+    const { link_id: _, ...fila } = r;
+    if (!fila.grupo_id || fila.destino_url) return [{ ...l, ...fila }];
+    const meus = doGrupo.filter((m) => m.grupo_id === fila.grupo_id);
+    return [
+      {
+        ...l,
+        ...fila,
+        numeros: meus.flatMap((m) => (m.numero_id ? [m.numero_id] : [])),
+        avulsos: meus.flatMap((m) => (m.avulso ? [m.avulso] : [])),
+      },
+    ];
   });
 }
 

@@ -1,4 +1,4 @@
-// GET /r/<slug> — link curto com rodízio de números (fork NODZ, migration 9019).
+// GET /r/<slug> — link curto com rodízio de números (fork NODZ, migrations 9019 a 9029).
 // Mesma régua da rota /api/v1/rastreio/[id]: todo caminho ruim é página neutra,
 // nunca erro cru, e a organização vem da linha gravada, não da URL.
 import { type NextRequest, NextResponse } from "next/server";
@@ -6,10 +6,15 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
 import { logger } from "@/lib/logger";
 import { clientIp, paginaDeSaida } from "@/lib/plataformas-de-anuncio/pagina-de-captura";
+import { paginaDeContingencia } from "@/lib/plataformas-de-anuncio/rastreio/contingencia";
+import {
+  tipoPeloNavegador,
+  type TipoDeAcesso,
+} from "@/lib/plataformas-de-anuncio/rastreio/leitura-do-acesso";
 import {
   destinoDoRodizio,
-  ehRobo,
   SLUG_DO_RODIZIO,
+  type DestinoDoAcesso,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -44,24 +49,26 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
       }),
       req,
     );
-  const contaClique = !ip || (await checkRateLimit(`rodizio-clique:${slug}:${ip}`, 30, 60)).allowed;
   // `?teste=1` é o botão Testar do painel: abre o destino sem contar clique nem
   // gastar a vez de um número.
-  const teste = new URL(req.url).searchParams.get("teste") === "1";
-  const semContar =
-    teste ||
-    !contaClique ||
-    ehRobo(req.headers.get("user-agent")) ||
-    (await ehVarredura(ip, slug, req.headers.get("user-agent")));
-  let destino: string | null;
+  const { searchParams, host } = new URL(req.url);
+  const navegador = tipoPeloNavegador(req.headers, req.method);
+  let tipo: TipoDeAcesso = navegador;
+  if (searchParams.get("teste") === "1") tipo = "teste";
+  else if (navegador === "humano") {
+    if (ip && !(await checkRateLimit(`rodizio-clique:${slug}:${ip}`, 30, 60)).allowed)
+      tipo = "excesso";
+    else if (await ehVarredura(ip, slug, req.headers.get("user-agent"))) tipo = "varredura";
+  }
+  let destino: DestinoDoAcesso;
   try {
-    destino = await destinoDoRodizio(
-      createAdminClient(),
-      slug,
-      new URL(req.url).searchParams,
-      semContar,
-      req.headers,
-    );
+    destino = await destinoDoRodizio(createAdminClient(), slug, {
+      tipo,
+      search: searchParams,
+      headers: req.headers,
+      ip,
+      host: req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? host,
+    });
   } catch (e) {
     // Banco fora do ar não é link morto: a página tenta de novo sozinha em 3 s.
     logger.error("[rastreio.rodizio] link não resolvido: banco indisponível", {
@@ -84,7 +91,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
       req,
     );
   }
-  const response = comIdDaRequisicao(paginaDeSaida(destino), req);
+  if (destino.tipo === "contingencia")
+    return comIdDaRequisicao(paginaDeContingencia(destino.contingencia), req);
+  const response = comIdDaRequisicao(
+    paginaDeSaida(destino.tipo === "abrir" ? destino.url : null),
+    req,
+  );
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   return response;
