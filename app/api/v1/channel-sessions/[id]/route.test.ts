@@ -23,6 +23,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getWahaClient } from "@/lib/waha/client";
 import { apagarAssinaturaSocial } from "@/lib/channels/social/store";
 import { logger } from "@/lib/logger";
+import { podeReligarNumero } from "@/lib/inbox/recorte-do-setor";
+import { usoDoNumeroNosLinks } from "@/lib/plataformas-de-anuncio/rastreio/uso-do-numero";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 // `orgAtivaDaApi` REAL (sobre o `orgAtivaSemPortao` mockado): é ela que decide o 403 da org suspensa.
@@ -52,6 +54,16 @@ vi.mock("@/lib/webhooks/secrets", async (importOriginal) => {
   const real = (await importOriginal()) as Record<string, unknown>;
   return { ...real, decryptWebhookSecret: vi.fn() };
 });
+
+// Cópia NODZ: a conta dos links tem teste próprio (`tests/unit/uso-na-rotacao.test.ts`);
+// aqui interessa o que a rota FAZ com ela. O setor idem (`recorte-do-setor`).
+vi.mock("@/lib/plataformas-de-anuncio/rastreio/uso-do-numero", () => ({
+  usoDoNumeroNosLinks: vi.fn(async () => []),
+}));
+vi.mock("@/lib/inbox/recorte-do-setor", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  podeReligarNumero: vi.fn(async () => false),
+}));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const OUTRA_ORG = "33333333-3333-4333-8333-333333333333";
@@ -233,7 +245,7 @@ function makeDb(opts: DbOpts = {}): Registro {
   return registro;
 }
 
-function authOk(): void {
+function authOk(papel: "admin" | "agent" = "admin"): void {
   const user: AuthUser = {
     id: USER,
     email: "a@example.com",
@@ -241,15 +253,15 @@ function authOk(): void {
     avatar_url: null,
     is_platform_admin: false,
     idioma: "pt-BR" as const,
-    organizations: [{ organization_id: ORG, organization_name: "Org", role: "admin" }],
+    organizations: [{ organization_id: ORG, organization_name: "Org", role: papel }],
   };
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
     user,
-    org: { orgId: ORG, name: "Org", role: "admin" },
+    org: { orgId: ORG, name: "Org", role: papel },
   });
   vi.mocked(loadAuthUser).mockResolvedValue(user);
-  vi.mocked(orgAtivaSemPortao).mockResolvedValue({ orgId: ORG, name: "Org", role: "admin", org_status: "active" });
+  vi.mocked(orgAtivaSemPortao).mockResolvedValue({ orgId: ORG, name: "Org", role: papel, org_status: "active" });
 }
 
 /** Transporte do canal pareado por QR, registrando a ordem junto com o banco. */
@@ -278,13 +290,102 @@ beforeEach(() => {
 });
 
 describe("DELETE /api/v1/channel-sessions/[id]", () => {
-  it("exige admin", async () => {
+  describe("Cópia NODZ: quem responde pelo setor", () => {
+    const uso = (outros: number) => [
+      { grupo_id: "g1", grupo: "Comercial", links: [{ nome: "Site", slug: "site" }], outros_disponiveis: outros },
+    ];
+
+    it("número de OUTRO setor → 403, sem escrever nem revogar", async () => {
+      authOk("agent");
+      const db = makeDb();
+      const waha = wahaOk(db);
+      const { DELETE } = await import("./route");
+      expect((await DELETE(reqDelete(), ctx())).status).toBe(403);
+      expect(db.escritas).toEqual([]);
+      expect(waha.logoutSession).not.toHaveBeenCalled();
+    });
+
+    it("número OFICIAL do próprio setor → 403: não tem QR para voltar", async () => {
+      authOk("agent");
+      vi.mocked(podeReligarNumero).mockResolvedValueOnce(true);
+      const db = makeDb({ sessions: [canal({ provider: "meta_cloud", waha_session_name: null })] });
+      const { DELETE } = await import("./route");
+      expect((await DELETE(reqDelete(), ctx())).status).toBe(403);
+      expect(db.escritas).toEqual([]);
+    });
+
+    it("falha ao conferir o setor → 503, nunca deixa passar", async () => {
+      authOk("agent");
+      vi.mocked(podeReligarNumero).mockRejectedValueOnce(new Error("banco fora"));
+      const db = makeDb();
+      const { DELETE } = await import("./route");
+      expect((await DELETE(reqDelete(), ctx())).status).toBe(503);
+      expect(db.escritas).toEqual([]);
+    });
+
+    it("número do próprio setor, com conversas → arquiva e tira da rotação", async () => {
+      authOk("agent");
+      vi.mocked(podeReligarNumero).mockResolvedValueOnce(true);
+      vi.mocked(usoDoNumeroNosLinks).mockResolvedValueOnce(uso(2));
+      const db = makeDb({
+        rows: {
+          conversations: [{ id: "c1", organization_id: ORG, channel_session_id: CANAL }],
+          ad_rodizio_membros: [
+            { id: "m1", organization_id: ORG, numero_id: CANAL, removido: false, principal: true },
+            { id: "m2", organization_id: OUTRA_ORG, numero_id: CANAL, removido: false, principal: true },
+          ],
+        },
+      });
+      wahaOk(db);
+      const { DELETE } = await import("./route");
+      const res = await DELETE(reqDelete(), ctx());
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.archived).toBe(true);
+      expect(db.linhas("conversations")).toHaveLength(1);
+      expect(db.linhas("ad_rodizio_membros")).toMatchObject([
+        { id: "m1", removido: true, principal: false },
+        { id: "m2", removido: false, principal: true },
+      ]);
+    });
+
+    it("último número do grupo → 409 com o grupo; confirmado, remove", async () => {
+      authOk();
+      vi.mocked(usoDoNumeroNosLinks).mockResolvedValueOnce(uso(0)).mockResolvedValueOnce(uso(0));
+      const db = makeDb();
+      const waha = wahaOk(db);
+      const { DELETE } = await import("./route");
+      const recusa = await DELETE(reqDelete(), ctx());
+      expect(recusa.status).toBe(409);
+      expect((await recusa.json()).error).toMatchObject({
+        code: "links_sem_numero",
+        details: { grupos: [{ grupo: "Comercial" }] },
+      });
+      expect(waha.logoutSession).not.toHaveBeenCalled();
+      const sim = new NextRequest(
+        `http://localhost/api/v1/channel-sessions/${CANAL}?confirmar_links=1`,
+        { method: "DELETE" },
+      );
+      expect((await DELETE(sim, ctx())).status).toBe(200);
+    });
+
+    it("não deu para ler os links → 503, sem revogar", async () => {
+      authOk();
+      vi.mocked(usoDoNumeroNosLinks).mockRejectedValueOnce(new Error("banco fora"));
+      const db = makeDb();
+      const waha = wahaOk(db);
+      const { DELETE } = await import("./route");
+      expect((await DELETE(reqDelete(), ctx())).status).toBe(503);
+      expect(waha.logoutSession).not.toHaveBeenCalled();
+    });
+  });
+
+  it("exige papel de atendente para cima; o setor é conferido depois", async () => {
     authOk();
     const db = makeDb();
     wahaOk(db);
     const { DELETE } = await import("./route");
     await DELETE(reqDelete(), ctx());
-    expect(vi.mocked(requireRole).mock.calls[0]?.[0]).toBe("admin");
+    expect(vi.mocked(requireRole).mock.calls[0]?.[0]).toBe("agent");
   });
 
   it("sem auth → repassa a resposta, sem escrever nem revogar", async () => {
@@ -621,6 +722,7 @@ describe("GET /api/v1/channel-sessions/[id]", () => {
       outcome: "archive",
       history: { conversations: 1, messages: 0, agent_versions: 0, voice_calls: 2 },
       configuration: { ai_routers: 1, channel_knobs: 0, before_send_traces: 0 },
+      links: [],
     });
   });
 

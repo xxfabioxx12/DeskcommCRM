@@ -29,6 +29,9 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { loadAuthUser, mfaEmDivida } from "@/lib/auth/server";
 import { orgAtivaDaApi, requireRole } from "@/lib/auth/require-role";
 import { bloqueadosDaTela } from "@/lib/inbox/recorte-do-setor";
+import { administraNumeros, exigirGestaoDoNumero } from "@/lib/inbox/gestao-do-numero";
+import { usoDoNumeroNosLinks } from "@/lib/plataformas-de-anuncio/rastreio/uso-do-numero";
+import { gruposQueFicamSemNumero, type UsoDoNumero } from "@/lib/plataformas-de-anuncio/rastreio/uso-na-rotacao";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { extractBearer } from "@/lib/mcp/auth";
 import { CHANNEL_PROVIDER_SOCIAL, CHANNEL_PROVIDER_WAHA } from "@/lib/channels/capabilities";
@@ -92,6 +95,8 @@ export interface ChannelDeletionImpact {
    * de propósito: são contadores derivados, que se regeneram sozinhos.
    */
   configuration: { ai_routers: number; channel_knobs: number; before_send_traces: number };
+  /** Cópia NODZ: grupos de rotação e links que usam o número. `null` = não deu para ler. */
+  links?: UsoDoNumero[] | null;
 }
 
 /** Tabelas que apontam para `channel_sessions` e cujo conteúdo decide o desfecho. */
@@ -220,7 +225,10 @@ async function responderGet(
 
   const impact =
     req.nextUrl.searchParams.get("impact") === "1"
-      ? await loadDeletionImpact(organizationId, id)
+      ? {
+          ...(await loadDeletionImpact(organizationId, id)),
+          links: await usoDoNumeroNosLinks(createAdminClient(), organizationId, id).catch(() => null),
+        }
       : null;
   const comImpacto = <T extends object>(corpo: T): T & { deletion_impact?: ChannelDeletionImpact } =>
     impact ? { ...corpo, deletion_impact: impact } : corpo;
@@ -414,10 +422,15 @@ async function responderGet(
  *    e NÃO desfaz a exclusão que o operador pediu. O `webhook_path_token` é
  *    rotacionado depois, para a URL antiga virar 404 como no `disconnect`.
  *
- * Admin only. organization_id vem da sessão — nunca do path/body.
+ * Cópia NODZ: número que é o último disponível de um grupo com link ligado só sai
+ * com `?confirmar_links=1` (409 `links_sem_numero` sem ele): a tela mostra antes
+ * quais links passariam a cair na página de contingência.
+ *
+ * Admin, ou quem responde pelo setor do número pareado por QR (Cópia NODZ, ver
+ * `gestao-do-numero.ts`). organization_id vem da sessão — nunca do path/body.
  */
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const supportDenied = await requireSupportWrite();
@@ -426,7 +439,7 @@ export async function DELETE(
   const requestId = randomUUID();
   const { id } = await params;
 
-  const authz = await requireRole("admin", {
+  const authz = await requireRole("agent", {
     requestId,
     resource: "channel_sessions",
     allowPlatformAdmin: true,
@@ -435,10 +448,14 @@ export async function DELETE(
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user, org: activeOrg } = authz;
   if (await mfaEmDivida()) return fail("mfa_required", "Confirme a verificação em duas etapas.", 403, { requestId });
+  const negado = await exigirGestaoDoNumero({ user, org: activeOrg, sessaoId: id, requestId });
+  if (negado) return negado;
 
-  const supabase = await createClient();
+  // A RLS de escrita em channel_sessions é só de admin: quem responde pelo setor
+  // grava pelo admin client, sempre com a organização da sessão.
+  const supabase = administraNumeros(user, activeOrg.role) ? await createClient() : createAdminClient();
   // Pelo cliente de serviço: a credencial do número não é legível pela sessão. O papel
-  // (admin) já foi conferido e a organização é a da sessão.
+  // (ou o setor) já foi conferido e a organização é a da sessão.
   const { data: session } = await createAdminClient()
     .from("channel_sessions")
     .select(
@@ -448,6 +465,22 @@ export async function DELETE(
     .eq("id", id)
     .maybeSingle();
   if (!session) return fail("not_found", t("Canal não encontrado."), 404, { requestId });
+
+  let links: UsoDoNumero[];
+  try {
+    links = await usoDoNumeroNosLinks(createAdminClient(), activeOrg.orgId, id);
+  } catch {
+    return fail("internal_error", t("Não foi possível conferir os links que usam este número. Tente novamente."), 503, { requestId });
+  }
+  const semNumero = gruposQueFicamSemNumero(links);
+  if (semNumero.length > 0 && req.nextUrl.searchParams.get("confirmar_links") !== "1") {
+    return fail(
+      "links_sem_numero",
+      t("Este é o último número disponível de um grupo de links. Ponha outro número no grupo antes, ou confirme que quer remover assim mesmo."),
+      409,
+      { requestId, details: { grupos: semNumero } },
+    );
+  }
 
   const impact = await loadDeletionImpact(activeOrg.orgId, id);
   const arquivar = impact.outcome === "archive";
@@ -719,6 +752,16 @@ export async function DELETE(
       .eq("organization_id", activeOrg.orgId)
       .eq("id", id);
     if (archErr) return fail("internal_error", archErr.message, 500, { requestId });
+    // Cópia NODZ: sai também dos grupos de links. A fila já ignora conexão arquivada
+    // (o clique nunca vai para ela); isto só tira a linha morta do painel.
+    if (links.length > 0) {
+      const { error: erroDoGrupo } = await createAdminClient()
+        .from("ad_rodizio_membros")
+        .update({ removido: true, principal: false })
+        .eq("organization_id", activeOrg.orgId)
+        .eq("numero_id", id);
+      if (erroDoGrupo) logger.warn("Número removido continua listado nos grupos de links", { requestId, channel_session_id: id, erro: erroDoGrupo.message });
+    }
   } else {
     const { error: delErr } = await escritor
       .from("channel_sessions")
@@ -787,6 +830,7 @@ export async function DELETE(
       robo,
       ...impact.history,
       ...impact.configuration,
+      grupos_de_links: links.map((l) => l.grupo),
     },
   });
 

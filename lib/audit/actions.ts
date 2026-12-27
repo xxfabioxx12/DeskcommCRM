@@ -458,6 +458,8 @@ export const AUDIT_ACTIONS = [
   "channel.historico_import_failed",
   "channel.historico_analysis_started",
   "channel.reconnected",
+  // Cópia NODZ: o número saiu do aparelho pela tela e continua na lista.
+  "channel.disconnected",
   // Restart automático da sessão que dizia `WORKING` e estava muda (#5557):
   // feito pelo vigia (`cron/channel-health`), com teto por sessão. Aparece no
   // filtro do painel porque este array É o filtro.

@@ -82,6 +82,8 @@ const KNOWN_DEBT: { reason: string; files: string[] }[] = [
       "duas linhas da união e dublar o cliente do transporte — sai quando a " +
       "rota que ele cobre sair.",
     files: [
+      "app/api/v1/channel-sessions/[id]/disconnect/route.test.ts",
+      "app/api/v1/channel-sessions/[id]/disconnect/route.ts",
       "app/api/v1/channel-sessions/[id]/qr/route.ts",
       "app/api/v1/channel-sessions/[id]/reconnect/route.ts",
       "app/api/v1/channel-sessions/[id]/route.test.ts",
