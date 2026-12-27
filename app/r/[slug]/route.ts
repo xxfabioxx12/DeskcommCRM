@@ -16,9 +16,16 @@ import {
   SLUG_DO_RODIZIO,
   type DestinoDoAcesso,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
+import { comTeto } from "@/lib/plataformas-de-anuncio/rastreio/vagas";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Pico de cliques espera aqui, na memória, e não em conexões abertas com o banco: sem
+ * este teto, 1.000 cliques no mesmo instante derrubavam 1 em cada 4 (medido em 27/12/2026).
+ */
+const comVaga = comTeto(40);
 
 /**
  * Verificador de links com cara de navegador abre a lista toda em segundos (72
@@ -62,13 +69,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   }
   let destino: DestinoDoAcesso;
   try {
-    destino = await destinoDoRodizio(createAdminClient(), slug, {
-      tipo,
-      search: searchParams,
-      headers: req.headers,
-      ip,
-      host: req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? host,
-    });
+    destino = await comVaga(() =>
+      destinoDoRodizio(createAdminClient(), slug, {
+        tipo,
+        search: searchParams,
+        headers: req.headers,
+        ip,
+        host: req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? host,
+      }),
+    );
   } catch (e) {
     // Banco fora do ar não é link morto: a página tenta de novo sozinha em 3 s.
     logger.error("[rastreio.rodizio] link não resolvido: banco indisponível", {

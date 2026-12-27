@@ -30,6 +30,7 @@ import type { NumeroDoCrm } from "@/lib/plataformas-de-anuncio/rastreio/numeros-
 import type { LinkComRodizio } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
 import {
   alertasDaRotacao,
+  MOTIVO_DE_ESTAR_FORA,
   fatiaEsperada,
   saudeDosAlertas,
   type EstadoDaRotacao,
@@ -257,14 +258,6 @@ export function AbaDeRotacao({
   );
 }
 
-const MOTIVO: Record<NonNullable<NumeroDaRotacao["motivo"]>, string> = {
-  arquivado: "Fora: conexão arquivada",
-  sem_telefone: "Fora: ainda sem telefone conectado",
-  repetido: "Fora: o mesmo telefone já está na fila",
-  pausado: "Fora: pausado",
-  desconectado: "Fora: desconectado, volta sozinho ao reconectar",
-};
-
 function CartaoDoGrupo({
   grupo: g,
   agora,
@@ -442,7 +435,7 @@ function CartaoDoGrupo({
                       )}
                     </div>
                     <span className="text-xs text-muted-foreground">
-                      {t(x.motivo ? MOTIVO[x.motivo] : "Na fila")}
+                      {t(x.motivo ? MOTIVO_DE_ESTAR_FORA[x.motivo] : "Na fila")}
                     </span>
                   </TableCell>
                   {meu && (

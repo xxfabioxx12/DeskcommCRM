@@ -27,6 +27,15 @@ export interface NumeroDaRotacao {
   entrou_em: string;
 }
 
+/** O texto que a tela mostra (passa por `t()`) para quem está fora da fila. */
+export const MOTIVO_DE_ESTAR_FORA: Record<NonNullable<NumeroDaRotacao["motivo"]>, string> = {
+  arquivado: "Fora: conexão arquivada",
+  sem_telefone: "Fora: ainda sem telefone conectado",
+  repetido: "Fora: o mesmo telefone já está na fila",
+  pausado: "Fora: pausado",
+  desconectado: "Fora: desconectado, volta sozinho ao reconectar",
+};
+
 export interface GrupoDaRotacao {
   id: string;
   nome: string;

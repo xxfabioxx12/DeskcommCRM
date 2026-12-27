@@ -1,7 +1,7 @@
 "use client";
 
 // Monta o endereço do link com UTM para divulgar (fork NODZ). Não grava nada: o
-// clique chega com a UTM e aparece em Origem dos cliques, na aba Cliques.
+// clique chega com a UTM e aparece em Origem dos cliques, na aba Análise de Tráfego.
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -75,7 +75,7 @@ export function LinkComUtm({
           <DialogDescription>
             {link.name}.{" "}
             {t(
-              "Já vem com o setor. Mude onde vai publicar, se quiser, e copie: a aba Cliques separa cada origem.",
+              "Já vem com o setor. Mude onde vai publicar, se quiser, e copie: a aba Análise de Tráfego separa cada origem.",
             )}
           </DialogDescription>
         </DialogHeader>

@@ -102,7 +102,7 @@ async function registrar(
   ctx: Contexto,
   action: AuditAction,
   resourceType: "ad_rodizio_grupos" | "ad_rodizio_zeragens",
-  resourceId: string,
+  id: string,
   metadata: Record<string, unknown>,
 ) {
   await audit({
@@ -110,7 +110,7 @@ async function registrar(
     actorUserId: ctx.userId,
     organizationId: ctx.orgId,
     resourceType,
-    resourceId,
+    resourceId: id,
     metadata,
   });
   revalidatePath(TELA);
@@ -336,13 +336,16 @@ export async function zerarContadores(input: ZeragemInput): Promise<Resultado> {
   }
   if (escopo === "numero") nome = `…${alvo!.slice(-4)}`;
 
+  // Sem `head`: ele viraria um GET, e o `null` chegaria ao banco como o texto "null".
   let contagem = ctx.admin
     .rpc(
       "fn_rodizio_acessos_contados",
       { p_org: ctx.orgId, p_inicio: null, p_fim: desde.toISOString(), p_tudo: false },
-      { count: "exact", head: true },
+      { count: "exact" },
     )
-    .eq("tipo", "humano");
+    .select("id")
+    .eq("tipo", "humano")
+    .limit(1);
   if (escopo === "grupo") contagem = contagem.eq("grupo_id", alvo!);
   if (escopo === "link") contagem = contagem.eq("link_id", alvo!);
   if (escopo === "numero") contagem = contagem.eq("telefone", alvo!);

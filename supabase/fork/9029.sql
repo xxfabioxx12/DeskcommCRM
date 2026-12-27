@@ -44,7 +44,7 @@ create table if not exists public.ad_rodizio_membros (
   avulso text check (avulso is null or avulso ~ '^[1-9][0-9]{7,14}$'),
   ordem integer not null default 0,
   peso integer not null default 1 check (peso between 0 and 1000),
-  saldo integer not null default 0,
+  vez_acumulada integer not null default 0,
   principal boolean not null default false,
   -- Tirado à mão: fica marcado para a inclusão automática não o trazer de volta.
   removido boolean not null default false,
@@ -278,12 +278,12 @@ on conflict (id) do nothing;
 -- velha caída e a nova no ar) vale uma vez só, pela que está no ar; e o número
 -- externo que também está no CRM segue o status que o CRM conhece.
 create or replace function public.fn_rodizio_grupo_numeros(p_grupo uuid)
-returns table(membro_id uuid, numero_id uuid, telefone text, ordem integer, peso integer, saldo integer,
+returns table(membro_id uuid, numero_id uuid, telefone text, ordem integer, peso integer, vez_acumulada integer,
               principal boolean, conectado boolean, pausado boolean, disponivel boolean, motivo text)
 language sql stable security definer set search_path = public as $$
   with base as (
     select m.id, m.numero_id, regexp_replace(coalesce(s.phone_number, m.avulso, ''), '\D', '', 'g') as fone,
-           m.ordem, m.peso, m.saldo, m.principal,
+           m.ordem, m.peso, m.vez_acumulada, m.principal,
            m.avulso is not null or s.status = 'WORKING' as no_ar, s.archived_at is not null as arquivado,
            g.pular_caidos, g.organization_id
       from public.ad_rodizio_membros m
@@ -307,7 +307,7 @@ language sql stable security definer set search_path = public as $$
       end as porque
       from marcado k
   )
-  select d.id, d.numero_id, nullif(d.fone, ''), d.ordem, d.peso, d.saldo, d.principal, d.no_ar, d.parado,
+  select d.id, d.numero_id, nullif(d.fone, ''), d.ordem, d.peso, d.vez_acumulada, d.principal, d.no_ar, d.parado,
          d.porque is null, d.porque
     from dito d;
 $$;
@@ -327,7 +327,7 @@ language sql stable security definer set search_path = public as $$
    order by
      case when not g.ativo then case when d.principal then 0 else 1 end end,
      case when g.ativo and g.modo = 'ponderado' and d.soma > 0 then case when d.peso = 0 then 1 else 0 end end,
-     case when g.ativo and g.modo = 'ponderado' and d.soma > 0 then -(d.saldo + d.peso) end,
+     case when g.ativo and g.modo = 'ponderado' and d.soma > 0 then -(d.vez_acumulada + d.peso) end,
      case when g.ativo and (g.modo = 'igual' or d.soma = 0) then case when d.ordem > g.ultima_ordem then 0 else 1 end end,
      d.ordem, d.membro_id
    limit 1;
@@ -369,8 +369,8 @@ begin
   if not found then return; end if;
   if v_pondera then
     update public.ad_rodizio_membros m
-       set saldo = case when n.membro_id is null then 0
-                        else m.saldo + m.peso - case when m.id = v_vez.membro_id then n.soma::int else 0 end end
+       set vez_acumulada = case when n.membro_id is null then 0
+                        else m.vez_acumulada + m.peso - case when m.id = v_vez.membro_id then n.soma::int else 0 end end
       from public.ad_rodizio_membros b
       left join (select d.membro_id, sum(d.peso) over () as soma
                    from public.fn_rodizio_grupo_numeros(p_grupo) d where d.disponivel) n on n.membro_id = b.id

@@ -339,7 +339,7 @@ export function DialogoDeNumero({
             >
               {livres.map((n) => (
                 <option key={n.id} value={n.id}>
-                  {n.display_name ?? n.phone_number}
+                  {[n.display_name, n.phone_number].find(Boolean)}
                   {n.status === "WORKING" ? "" : ` (${t("Desconectado")})`}
                 </option>
               ))}

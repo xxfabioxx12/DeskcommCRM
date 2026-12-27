@@ -168,7 +168,7 @@ describe("número novo", () => {
 describe("por percentual", () => {
   const pesos = (...p: number[]) => {
     p.forEach((peso, i) =>
-      sql(`update public.ad_rodizio_membros set peso = ${peso}, saldo = 0
+      sql(`update public.ad_rodizio_membros set peso = ${peso}, vez_acumulada = 0
             where grupo_id = '${GRUPO}' and numero_id = '${S(i + 1)}';`),
     );
     grupo("modo = 'ponderado'");
