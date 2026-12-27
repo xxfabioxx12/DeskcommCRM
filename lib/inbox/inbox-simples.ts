@@ -32,6 +32,21 @@ interface MomentosDaConversa {
   awaiting_since?: string | null;
   last_inbound_at?: string | null;
   last_outbound_at?: string | null;
+  last_message_preview?: string | null;
+}
+
+/**
+ * A resposta de AUSÊNCIA do WhatsApp Business: sai do celular sozinha, segundos
+ * depois da mensagem do cliente, e chega ao CRM igual a uma digitada por gente.
+ * O WhatsApp não a marca, então o que a identifica é o texto. As duas frases são
+ * da mensagem configurada no celular; mudou lá e perdeu as duas, muda aqui.
+ */
+export function ehRespostaDeAusencia(texto: string | null | undefined): boolean {
+  const t = (texto ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return (
+    t.startsWith("olá! 👋 no momento não estou disponível") ||
+    t.includes("esta é uma mensagem automática")
+  );
 }
 
 /**
@@ -42,6 +57,15 @@ interface MomentosDaConversa {
  */
 export function semRespostaDesde(c: MomentosDaConversa): string | null {
   const desde = c.awaiting_since ?? c.last_inbound_at ?? null;
+  const saiuPorUltimo =
+    !!c.last_outbound_at &&
+    (!c.last_inbound_at ||
+      new Date(c.last_outbound_at).getTime() >= new Date(c.last_inbound_at).getTime());
+  // A ausência não atende ninguém. Sem entrada gravada (chamada, mensagem que o
+  // WhatsApp não entregou), ela mesma prova que alguém procurou, e quando.
+  if (saiuPorUltimo && ehRespostaDeAusencia(c.last_message_preview)) {
+    return desde ?? c.last_outbound_at ?? null;
+  }
   if (!desde) return null;
   if (!c.last_outbound_at) return desde;
   return new Date(desde).getTime() > new Date(c.last_outbound_at).getTime() ? desde : null;

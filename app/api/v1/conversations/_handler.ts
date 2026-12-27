@@ -295,7 +295,8 @@ export async function listConversationsHandler(
   if (q.exclude_archived) {
     query = query.neq("status", "archived");
   }
-  if (q.resposta === "pendente") query = query.not("last_inbound_at", "is", null);
+  // "pendente" não recorta por `last_inbound_at`: a conversa em que só ficou gravada
+  // a resposta de ausência também espera (`semRespostaDesde`).
   if (q.resposta === "respondida") query = query.not("last_outbound_at", "is", null);
   if (q.closed_since) query = query.gte("service_closed_at", q.closed_since);
   if (q.channel_session_id) query = query.eq("channel_session_id", q.channel_session_id);
