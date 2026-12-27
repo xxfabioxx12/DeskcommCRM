@@ -1,5 +1,6 @@
 /** Os textos de Links e Rotatividade (fork NODZ, migration 9029). A chave é o português. */
 const ES: Record<string, string> = {
+  "Fora: desligado em Conexões": "Fuera: desactivado en Conexiones",
   "há {n} dias": "hace {n} días",
   "Falhas e contingência": "Fallas y contingencia",
   "Voltou ao mesmo número": "Volvió al mismo número",

@@ -1,4 +1,4 @@
--- manifest: **Fork NODZ: quem volta fala com o mesmo número.** O grupo de rotação lembra por N dias (padrão 30) qual número recebeu a pessoa; o clique de retorno fica marcado e não gasta a vez. Aditiva.
+-- manifest: **Fork NODZ: quem volta fala com o mesmo número.** O grupo de rotação lembra por N dias (padrão 30) qual número recebeu a pessoa; o clique de retorno fica marcado e não gasta a vez. Número desligado em Conexões sai da fila. Aditiva.
 -- ---- quem volta fala com o mesmo número (migration 9030, fork) ----
 -- O link anda a fila a cada clique, e quem clicava de novo caía em outro vendedor.
 -- O navegador passa a lembrar por `fixar_dias` qual número recebeu a pessoa (cookie
@@ -13,6 +13,49 @@ begin
 end
 $fixar$;
 alter table public.ad_rodizio_acessos add column if not exists retorno boolean not null default false;
+
+-- Número desligado em Conexões também sai: o CRM esconde a conversa que chega nele.
+-- Quem pode receber clique agora, na ordem. O mesmo telefone em duas conexões (a
+-- velha caída e a nova no ar) vale uma vez só, pela que está no ar; e o número
+-- externo que também está no CRM segue o status que o CRM conhece.
+create or replace function public.fn_rodizio_grupo_numeros(p_grupo uuid)
+returns table(membro_id uuid, numero_id uuid, telefone text, ordem integer, peso integer, vez_acumulada integer,
+              principal boolean, conectado boolean, pausado boolean, disponivel boolean, motivo text)
+language sql stable security definer set search_path = public as $$
+  with base as (
+    select m.id, m.numero_id, regexp_replace(coalesce(s.phone_number, m.avulso, ''), '\D', '', 'g') as fone,
+           m.ordem, m.peso, m.vez_acumulada, m.principal,
+           m.avulso is not null or s.status = 'WORKING' as no_ar, s.archived_at is not null as arquivado,
+           coalesce(s.metadata->>'disabled' = 'true', false) as desligado,
+           g.pular_caidos, g.organization_id
+      from public.ad_rodizio_membros m
+      join public.ad_rodizio_grupos g on g.id = m.grupo_id
+      left join public.channel_sessions s on s.id = m.numero_id and s.organization_id = m.organization_id
+     where m.grupo_id = p_grupo and not m.removido
+  ), marcado as (
+    select b.*,
+           coalesce((select n.pausado from public.ad_rodizio_numeros n
+                      where n.organization_id = b.organization_id and n.telefone = b.fone), false) as parado,
+           row_number() over (partition by nullif(b.fone, ''), case when b.fone = '' then b.id end
+                              order by b.arquivado, b.desligado, b.numero_id is null, b.no_ar desc, b.ordem, b.id) as vez
+      from base b
+  ), dito as (
+    select k.*, case
+        when k.arquivado then 'arquivado'
+        when k.fone = '' then 'sem_telefone'
+        when k.vez > 1 then 'repetido'
+        when k.parado then 'pausado'
+        when k.desligado then 'desligado'
+        when not k.no_ar and k.pular_caidos then 'desconectado'
+      end as porque
+      from marcado k
+  )
+  select d.id, d.numero_id, nullif(d.fone, ''), d.ordem, d.peso, d.vez_acumulada, d.principal, d.no_ar, d.parado,
+         d.porque is null, d.porque
+    from dito d;
+$$;
+revoke all on function public.fn_rodizio_grupo_numeros(uuid) from public, anon, authenticated;
+grant execute on function public.fn_rodizio_grupo_numeros(uuid) to service_role;
 
 -- O telefone lembrado, se ainda pode receber deste grupo; senão, nada. O valor vem do
 -- navegador: por isso só vale quem está na fila agora.

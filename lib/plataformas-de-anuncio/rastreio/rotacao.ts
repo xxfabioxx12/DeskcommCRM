@@ -17,7 +17,8 @@ export interface NumeroDaRotacao {
   conectado: boolean;
   pausado: boolean;
   disponivel: boolean;
-  motivo: "arquivado" | "sem_telefone" | "repetido" | "pausado" | "desconectado" | null;
+  motivo:
+    "arquivado" | "sem_telefone" | "repetido" | "pausado" | "desligado" | "desconectado" | null;
   /** Desde quando está no status atual. */
   desde: string | null;
   cliques: number;
@@ -33,6 +34,7 @@ export const MOTIVO_DE_ESTAR_FORA: Record<NonNullable<NumeroDaRotacao["motivo"]>
   sem_telefone: "Fora: ainda sem telefone conectado",
   repetido: "Fora: o mesmo telefone já está na fila",
   pausado: "Fora: pausado",
+  desligado: "Fora: desligado em Conexões",
   desconectado: "Fora: desconectado, volta sozinho ao reconectar",
 };
 

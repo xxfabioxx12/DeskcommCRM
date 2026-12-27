@@ -125,6 +125,16 @@ describe("um para cada, em ordem", () => {
     expect(cliques(2)).toEqual([3, 3].map(FONE));
   });
 
+  it("desligado em Conexões sai da fila e volta ao religar", () => {
+    const desligar = (v: boolean) =>
+      sql(`update public.channel_sessions set metadata = coalesce(metadata,'{}'::jsonb) || '{"disabled":${v}}' where id = '${S(2)}';`);
+    desligar(true);
+    expect(cliques(3)).toEqual([1, 3, 1].map(FONE));
+    expect(sql(`select motivo from public.fn_rodizio_grupo_numeros('${GRUPO}') where numero_id = '${S(2)}';`).trim()).toBe("desligado");
+    desligar(false);
+    expect(cliques(3)).toEqual([2, 3, 1].map(FONE));
+  });
+
   it("o mesmo telefone em duas entradas recebe uma vez só", () => {
     sql(`insert into public.ad_rodizio_membros(organization_id,grupo_id,avulso,ordem) values
            ('${GOV_ORG}','${GRUPO}','${FONE(1)}',8), ('${GOV_ORG}','${GRUPO}','${FORA}',9);`);
