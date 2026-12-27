@@ -158,7 +158,7 @@ describe("Pausar todas / Retomar todas", () => {
     expect(toastError).not.toHaveBeenCalled();
     // Critério 8: um invalidate() só — a chave da lista foi tocada UMA vez.
     await waitFor(() => expect(invalidacoesDaLista()).toBe(1));
-    expect(invalidacoes).toHaveBeenCalledTimes(2); // channel-sessions + pacing-knobs
+    expect(invalidacoes).toHaveBeenCalledTimes(3); // channel-sessions + pacing-knobs + links (Cópia NODZ)
   });
 
   it("lista atrasada (servidor já pausou tudo): 'Nada mudou', nunca 'Feito'", async () => {

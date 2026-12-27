@@ -72,6 +72,9 @@ import { RenomearConexao } from "./RenomearConexao";
 import { DefeitoDoNumero, numeroComDefeito } from "./DefeitoDoNumero";
 import { DialogoDeNumeroRestrito } from "./DialogoDeNumeroRestrito";
 import { ConfirmarPausaDoCanal } from "./ConfirmarPausaDoCanal";
+import { DesconectarNumero } from "./DesconectarNumero";
+import { AvisoDosLinks, NumeroNosLinks, useRotacaoDosNumeros } from "./NumeroNosLinks";
+import { gruposQueFicamSemNumero, usoDoNumero } from "@/lib/plataformas-de-anuncio/rastreio/uso-na-rotacao";
 import { CODIGO_NUMERO_RESTRITO } from "@/lib/channels/restricao-na-reconexao";
 
 type Variant = "success" | "warning" | "error" | "neutral";
@@ -272,7 +275,10 @@ export function ConnectionsClient({
   aceiteDoRiscoNoQr,
 }: {
   wahaConfigured: boolean;
-  /** Cópia NODZ: atendente com setor reconecta e lê o QR; o resto segue com o admin. */
+  /**
+   * Cópia NODZ: atendente com setor cuida dos números dele (reconectar, desconectar,
+   * remover, pausar nos links). IA, proxy, funil e o número oficial seguem com o admin.
+   */
   soReligar?: boolean;
   podeConectarNovo?: boolean;
   aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
@@ -322,6 +328,8 @@ export function ConnectionsClient({
   const [antiBanId, setAntiBanId] = useState<string | null>(null);
   const [gruposId, setGruposId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<ChannelSession | null>(null);
+  const [paraDesconectar, setParaDesconectar] = useState<ChannelSession | null>(null);
+  const rotacao = useRotacaoDosNumeros();
   /** Canal esperando a confirmação de pausa (#6217). Retomar não passa por aqui. */
   const [pausaParaConfirmar, setPausaParaConfirmar] = useState<ChannelSession | null>(null);
   /** Recusa por número restrito (#5892): o que a rota disse e o que confirmar refaz. */
@@ -347,6 +355,7 @@ export function ConnectionsClient({
   const invalidate = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["channel-sessions"] });
     void qc.invalidateQueries({ queryKey: ["pacing-knobs"] });
+    void qc.invalidateQueries({ queryKey: ["links"] });
   }, [qc]);
 
   // Health check ao vivo de todos os canais — consulta o WAHA e grava
@@ -675,7 +684,7 @@ export function ConnectionsClient({
         if (await copyToClipboard(connectionDetail)) toast.success(t("Copiado!"));
         else toast.error(t("Não foi possível copiar. Selecione e copie manualmente."));
       }}>{t("Copiar detalhes")}</Button></details>}
-      <Link href="/app/settings/atendimento" className="text-sm underline max-md:flex max-md:min-h-11 max-md:items-center">{t("Configurar responsáveis por número")}</Link>
+      {!soReligar && <Link href="/app/settings/atendimento" className="text-sm underline max-md:flex max-md:min-h-11 max-md:items-center">{t("Configurar responsáveis por número")}</Link>}
       {!wahaConfigured && (
         <div className="rounded-md border border-warning bg-warning-bg p-4 text-sm text-warning-fg">
           <p className="font-medium">{t("O serviço do WhatsApp não está configurado.")}</p>
@@ -710,7 +719,7 @@ export function ConnectionsClient({
       {/* #4916: o padrão da EMPRESA fica no topo da aba por QR, e cada cartão
           abaixo tem o proxy próprio. A régua é a mesma (`resolverProxyDeSaida`):
           número, senão empresa, senão nada. */}
-      <ProxyPadraoDaEmpresa />
+      {!soReligar && <ProxyPadraoDaEmpresa />}
 
       {isLoading ? (
         <p className="text-sm text-muted-foreground">{t("Carregando conexões…")}</p>
@@ -811,6 +820,12 @@ export function ConnectionsClient({
                     ? `${t("Verificado")} ${new Date(c.last_health_check_at).toLocaleString(tagDoIdioma)}`
                     : t("Ainda não verificado")}
                 </p>
+                <NumeroNosLinks numeroId={c.id} estado={rotacao.data} />
+                {soReligar && !vivaNoTransporte && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("Número oficial da empresa: só um administrador mexe nele.")}
+                  </p>
+                )}
                 {!soReligar && <ChannelAiAccess channelId={c.id} />}
                 {/* O celular conectado pode estar ligado a OUTRO sistema que manda um aviso
                     automático — que não deve calar a IA. A lista é POR NÚMERO e só vale para o
@@ -857,6 +872,17 @@ export function ConnectionsClient({
                         <ArrowsClockwise size={14} aria-hidden />
                       )}
                       {t("Reconectar")}
+                    </Button>
+                  )}
+                  {vivaNoTransporte && !c.fora_do_setor && c.status === "WORKING" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busyId === c.id || !wahaConfigured}
+                      aria-label={`${t("Desconectar")} ${channelLabel(c, t)}`}
+                      onClick={() => setParaDesconectar(c)}
+                    >
+                      {t("Desconectar")}
                     </Button>
                   )}
                   {/* Nunca pareou (sem phone_number) e está em FAILED/STOPPED:
@@ -921,20 +947,24 @@ export function ConnectionsClient({
                       {t("Grupos")}
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!podeExcluir}
-                    aria-label={
-                      podeExcluir
-                        ? `${t("Excluir")} ${channelLabel(c, t)}`
-                        : `${t("Excluir")} ${channelLabel(c, t)} — ${t("indisponível enquanto o serviço do WhatsApp não estiver ativo")}`
-                    }
-                    onClick={() => setToDelete(c)}
-                  >
-                    <Trash size={14} aria-hidden />
-                  </Button>
                     </>
+                  )}
+                  {/* O atendente do setor remove os pareados por QR; o oficial, só o admin. */}
+                  {(!soReligar || (vivaNoTransporte && !c.fora_do_setor)) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!podeExcluir}
+                      aria-label={
+                        podeExcluir
+                          ? `${t("Excluir")} ${channelLabel(c, t)}`
+                          : `${t("Excluir")} ${channelLabel(c, t)} — ${t("indisponível enquanto o serviço do WhatsApp não estiver ativo")}`
+                      }
+                      onClick={() => setToDelete(c)}
+                    >
+                      <Trash size={14} aria-hidden />
+                      {soReligar && t("Excluir")}
+                    </Button>
                   )}
                 </div>
               </Card>
@@ -965,6 +995,18 @@ export function ConnectionsClient({
           canal={toDelete}
           onCancel={() => setToDelete(null)}
           onDeleted={handleDeleted}
+        />
+      )}
+
+      {paraDesconectar && (
+        <DesconectarNumero
+          canal={paraDesconectar}
+          uso={rotacao.data?.grupos ? usoDoNumero(rotacao.data, paraDesconectar.id) : rotacao.isError ? null : undefined}
+          onFechar={() => setParaDesconectar(null)}
+          onDesconectado={() => {
+            setParaDesconectar(null);
+            invalidate();
+          }}
         />
       )}
 
@@ -1102,12 +1144,17 @@ function ExcluirCanalDialog({
     gcTime: 0,
   });
 
+  // Cópia NODZ: a rota recusa sem esta confirmação; o aviso está logo acima do botão.
+  const deixaLinkSemNumero = gruposQueFicamSemNumero(impact?.links ?? []).length > 0;
+
   const excluir = async () => {
     setExcluindo(true);
     try {
       const res = await apiClient.delete<{
         data: { id: string; archived: boolean; impact: ChannelDeletionImpact };
-      }>(`/api/v1/channel-sessions/${canal.id}`);
+      }>(
+        `/api/v1/channel-sessions/${canal.id}${deixaLinkSemNumero ? "?confirmar_links=1" : ""}`,
+      );
       const conversas = res.data.impact.history.conversations;
       toast.success(
         !res.data.archived
@@ -1149,6 +1196,7 @@ function ExcluirCanalDialog({
                   ))}
                 </ul>
               )}
+              {impact && <AvisoDosLinks uso={impact.links} />}
               <p>{t("Para usar este número de novo, será preciso conectá-lo outra vez.")}</p>
             </div>
           </DialogDescription>
@@ -1166,7 +1214,7 @@ function ExcluirCanalDialog({
             ) : (
               <Trash size={14} aria-hidden />
             )}
-            {t("Excluir")}
+            {t(deixaLinkSemNumero ? "Excluir assim mesmo" : "Excluir")}
           </Button>
         </div>
       </DialogContent>
