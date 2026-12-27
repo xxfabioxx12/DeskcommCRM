@@ -317,6 +317,19 @@ export function AbaDeTrafego({
     ["setor", t("Departamento")],
   ];
 
+  /** O último campo diz se a linha mostra também conversas e vendas. */
+  const rankings: [Eixo, string, boolean][] = [
+    ["origem", t("Por origem"), true],
+    ["campanha", t("Por campanha"), true],
+    ["produto", t("Por produto"), false],
+    ["link", t("Links mais acessados"), true],
+    ["telefone", t("Por número"), true],
+    ["setor", t("Por departamento"), false],
+    ["dispositivo", t("Por dispositivo"), false],
+    ["navegador", t("Por navegador"), false],
+    ["local", t("Por localização"), false],
+  ];
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -458,23 +471,14 @@ export function AbaDeTrafego({
         <Colunas
           titulo={t("Por dia da semana")}
           coluna={t("Dia")}
-          dados={DIAS.map((d, i) => ({ rotulo: t(d), cliques: semana.get(String(i + 1)) ?? 0 }))}
+          dados={DIAS.map((_, i) => ({
+            rotulo: t(DIAS[i]!),
+            cliques: semana.get(String(i + 1)) ?? 0,
+          }))}
           t={t}
           idioma={idioma}
         />
-        {(
-          [
-            ["origem", t("Por origem"), true],
-            ["campanha", t("Por campanha"), true],
-            ["produto", t("Por produto"), false],
-            ["link", t("Links mais acessados"), true],
-            ["telefone", t("Por número"), true],
-            ["setor", t("Por departamento"), false],
-            ["dispositivo", t("Por dispositivo"), false],
-            ["navegador", t("Por navegador"), false],
-            ["local", t("Por localização"), false],
-          ] as const
-        ).map(([eixo, titulo, comConversas]) => (
+        {rankings.map(([eixo, titulo, comConversas]) => (
           <Ranking
             key={eixo}
             titulo={titulo}
