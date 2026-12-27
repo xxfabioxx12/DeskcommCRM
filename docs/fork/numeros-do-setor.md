@@ -14,4 +14,9 @@ O atendente responsável por um setor (o Robson, no Comercial) cuida dos número
 - Remover o último número disponível de um grupo com link ligado devolve 409 `links_sem_numero`; só segue com `?confirmar_links=1`, que a tela manda depois de mostrar o aviso.
 - Desconectar é `logout`, não `stop`: sessão parada é religada sozinha pelo reconciliador.
 - A pausa do canal inteiro ficou só com o administrador porque a rotação não a enxerga: os links seguiriam mandando clique para um número com as conversas escondidas.
-- Prova em tela com um usuário de teste igual ao do Robson: `evidence/robson-numeros/`.
+- Prova em tela com um usuário de teste igual ao do Robson:
+  - `evidence/robson-numeros/1-conexoes.png`: o que ele vê, com o oficial sem botões
+  - `evidence/robson-numeros/3-desconectar.png`: confirmação de desconectar
+  - `evidence/robson-numeros/5-excluir-6900.png`: remover com conversa guardada
+  - `evidence/robson-numeros/6-ultimo-numero.png`: aviso do último número do grupo
+  - `evidence/robson-numeros/7-links.png`: o painel de links depois das mudanças
