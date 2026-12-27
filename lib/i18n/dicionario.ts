@@ -34,6 +34,7 @@
 import { TEXTOS_CADENCIAS } from "./cadencias";
 import { TEXTOS_CADENCIAS_ORIGINAIS } from "./cadencias-originais";
 import { TEXTOS_HOTELARIA } from "./hotelaria";
+import { TEXTOS_LINKS_ROTATIVIDADE } from "./links-rotatividade";
 import { entradaDoCatalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
 import { TEXTOS_AGENDA_CONFIGURACAO } from "./agenda-configuracao";
@@ -325,6 +326,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   ...TEXTOS_HOTELARIA,
+  ...TEXTOS_LINKS_ROTATIVIDADE,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
   "não registrado": { es: "no registrado" },
   "outros": { es: "otros" },
@@ -14337,7 +14339,7 @@ export const DICIONARIO: Traducoes = {
   "Meio: onde vai ser publicado": { es: "Medio: dónde se va a publicar" },
   "Campanha (opcional)": { es: "Campaña (opcional)" },
   "Conteúdo: qual link ou peça": { es: "Contenido: qué enlace o pieza" },
-  "Já vem com o setor. Mude onde vai publicar, se quiser, e copie: a aba Cliques separa cada origem.": { es: "Ya viene con el sector. Cambia dónde lo vas a publicar, si quieres, y copia: la pestaña Clics separa cada origen." },
+  "Já vem com o setor. Mude onde vai publicar, se quiser, e copie: a aba Análise de Tráfego separa cada origem.": { es: "Ya viene con el sector. Cambia dónde lo vas a publicar, si quieres, y copia: la pestaña Análisis de tráfico separa cada origen." },
   "Painel da barbearia": { es: "Panel de la barbería" },
   "Agenda, comandas e caixa desta barbearia.": { es: "Agenda, comandas y caja de esta barbería." },
   "Uma tela com a agenda, a equipe e o caixa desta barbearia, para gerentes e administradores.": { es: "Una pantalla con la agenda, el equipo y la caja de esta barbería, para gerentes y administradores." },

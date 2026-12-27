@@ -53,6 +53,7 @@ import { logger } from "@/lib/logger";
 import { PADRAO_DO_REF } from "@/lib/plataformas-de-anuncio/captura-de-clique";
 import { extrairEEstamparAtribuicaoGoogle } from "@/lib/plataformas-de-anuncio/google/atribuicao";
 import { casarClickRef } from "@/lib/plataformas-de-anuncio/meta/captura-de-clique";
+import { ligarConversaAoAcesso } from "@/lib/plataformas-de-anuncio/rastreio/conversa-do-acesso";
 import { casarOrigemPorHorario } from "@/lib/leads/origem-por-horario";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
@@ -244,6 +245,7 @@ export async function aplicarEfeitosPosEntrada(
   // mensagem que não é dele) devolve `null`, e tudo abaixo roda como sempre.
   if (await desviadaPorModulo(admin, entrada)) return;
 
+  await ligarConversaAoAcesso(admin, entrada);
   const atribuicaoDaMensagem = await guardarOrigemDaPagina(admin, entrada);
   await abrirDemanda(admin, entrada, atribuicaoDaMensagem);
   await avaliarCampanha(admin, entrada);

@@ -2,7 +2,17 @@
  * O período do painel de Links (fork NODZ), sempre no dia de São Paulo: "hoje"
  * é o dia de quem lê a tela. Sem banco aqui: a página e os testes usam a mesma conta.
  */
-export const PERIODOS = ["hoje", "ontem", "7d", "30d", "mes", "tudo", "livre"] as const;
+export const PERIODOS = [
+  "hoje",
+  "ontem",
+  "7d",
+  "15d",
+  "30d",
+  "mes",
+  "mes_anterior",
+  "tudo",
+  "livre",
+] as const;
 export type Periodo = (typeof PERIODOS)[number];
 export interface Intervalo {
   inicio: string | null;
@@ -59,10 +69,20 @@ export function intervaloDoPeriodo(pedido: PedidoDePeriodo, agora = new Date()):
       return { inicio: menosDias(1), fim: hoje.toISOString() };
     case "7d":
       return { inicio: menosDias(6), fim: amanha };
+    case "15d":
+      return { inicio: menosDias(14), fim: amanha };
     case "30d":
       return { inicio: menosDias(29), fim: amanha };
     case "mes":
       return { inicio: meiaNoite(`${dia.slice(0, 7)}-01`).toISOString(), fim: amanha };
+    case "mes_anterior": {
+      const [ano, mes] = dia.split("-").map(Number) as [number, number];
+      const anterior = new Date(Date.UTC(ano, mes - 2, 1)).toISOString().slice(0, 10);
+      return {
+        inicio: meiaNoite(anterior).toISOString(),
+        fim: meiaNoite(`${dia.slice(0, 7)}-01`).toISOString(),
+      };
+    }
     case "livre":
       return {
         inicio: meiaNoite(pedido.de!).toISOString(),

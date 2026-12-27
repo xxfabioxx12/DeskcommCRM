@@ -222,7 +222,7 @@ export async function casarOrigemPorHorario(
     const desde = new Date(Date.now() - JANELA_DO_CLIQUE_MINUTOS * 60_000).toISOString();
     const { data: cliques, error } = await admin
       .from("meta_ads_click_refs")
-      .select("id, utm, created_at, tracking_link_id")
+      .select("id, utm, created_at, tracking_link_id, rodizio_telefone")
       .eq("organization_id", organizationId)
       .not("tracking_link_id", "is", null)
       .is("matched_at", null)
@@ -257,6 +257,7 @@ export async function casarOrigemPorHorario(
         utm: unknown;
         created_at: string;
         tracking_link_id: string;
+        rodizio_telefone?: string | null;
       }>
     ).filter((c) => cliquePrecedeOContato(c.created_at, contatoCriadoEm));
     if (linhas.length === 0) return;
@@ -294,8 +295,8 @@ export async function casarOrigemPorHorario(
         }>
       ).map((r) => [r.link_id, r]),
     );
-    // ponytail: o clique não guarda qual número da fila recebeu; vale "a sessão está
-    // na fila do link". Gravar o número escolhido no clique pediria mexer no núcleo.
+    // O clique guarda qual número recebeu (9026); sem ele, vale "a sessão está na fila
+    // do link", que em link com grupo (9029) não é a fila de verdade.
     // O link com rodízio só entra quando a mensagem é a dele: o texto prova de qual
     // link a pessoa veio, e quem escreveu outra coisa fica sem origem, nunca com a errada.
     // Fica de fora também o endereço fixo e a fila sem este número: o CRM não vê o destino.
@@ -313,7 +314,9 @@ export async function casarOrigemPorHorario(
       const fila = filas.get(c.tracking_link_id);
       return (
         fila?.destino_url === null &&
-        fila.numeros.includes(channelSessionId) &&
+        (c.rodizio_telefone
+          ? c.rodizio_telefone === soDigitos(numeroDaSessao)
+          : fila.numeros.includes(channelSessionId)) &&
         linksDoTexto.has(c.tracking_link_id)
       );
     });

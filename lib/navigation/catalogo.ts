@@ -206,8 +206,8 @@ export const NAV_CATALOG = [
     // os cliques; só administrador cria e muda (a ação confere). Só aparece na
     // empresa que usa o painel (9026).
     href: "/app/links",
-    label: "Links",
-    description: "Links de WhatsApp que revezam entre os números, com cliques, conversas e vendas por link.",
+    label: "Links e Rotatividade",
+    description: "Quem recebe o próximo clique, de onde vem o tráfego e os links de WhatsApp de cada grupo de números.",
     icon: "Signpost",
     group: "atendimento",
     sidebar: true,

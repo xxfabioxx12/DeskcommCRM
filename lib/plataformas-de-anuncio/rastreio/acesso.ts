@@ -1,6 +1,7 @@
 import "server-only";
 
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
+import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { supportWriteError } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { numerosDeOutroSetor, podeCuidarDosNumeros } from "./numeros-do-rodizio";
@@ -12,7 +13,8 @@ import { numerosDeOutroSetor, podeCuidarDosNumeros } from "./numeros-do-rodizio"
  * este só no setor dele: `bloqueados` são os números que não são da conta dele.
  */
 export async function quemMexeNosLinks(): Promise<
-  { ok: true; orgId: string; userId: string; bloqueados: string[] } | { ok: false; error: string }
+  | { ok: true; orgId: string; userId: string; administra: boolean; bloqueados: string[] }
+  | { ok: false; error: string }
 > {
   const user = await loadAuthUser();
   if (!user) return { ok: false, error: "Entre novamente para salvar." };
@@ -26,7 +28,13 @@ export async function quemMexeNosLinks(): Promise<
   if (await mfaEmDivida()) return { ok: false, error: "Confirme a verificação em duas etapas." };
   try {
     const bloqueados = await numerosDeOutroSetor(admin, user, org);
-    return { ok: true, orgId: org.orgId, userId: user.id, bloqueados };
+    return {
+      ok: true,
+      orgId: org.orgId,
+      userId: user.id,
+      administra: podeAdministrarEmpresa(user, org),
+      bloqueados,
+    };
   } catch {
     return { ok: false, error: "Não foi possível salvar. Atualize a página e tente novamente." };
   }

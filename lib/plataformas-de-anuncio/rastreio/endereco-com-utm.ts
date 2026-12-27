@@ -25,3 +25,16 @@ export function enderecoComUtm(url: string, utm: UtmDoLink): string {
     .join("&");
   return busca ? `${url}?${busca}` : url;
 }
+
+/** O endereço curto a partir do nome. No campo o hífen do fim fica (senão não dá para
+ * digitar "black-friday"); ao salvar, `aparar` o tira. */
+export function paraSlug(valor: string, aparar = true): string {
+  const s = valor
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 60);
+  return aparar ? s.replace(/-+$/, "") : s;
+}

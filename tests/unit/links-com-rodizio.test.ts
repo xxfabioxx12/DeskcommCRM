@@ -11,8 +11,8 @@ import { GET } from "@/app/r/[slug]/route";
 import { isPublicPath } from "@/lib/auth/public-paths";
 import {
   destinoDoRodizio,
-  ehRobo,
   rodizioSchema,
+  type AcessoRecebido,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
 import {
   intervaloAnterior,
@@ -21,13 +21,24 @@ import {
   marcasDoTempo,
   porHora,
 } from "@/lib/plataformas-de-anuncio/rastreio/periodo";
-import { resumirCliques, variacao } from "@/lib/plataformas-de-anuncio/rastreio/painel-de-cliques";
+import { paginaDeContingencia } from "@/lib/plataformas-de-anuncio/rastreio/contingencia";
 import {
-  comNumero,
-  montarNumeros,
-  semNumero,
-  trocarNumero,
-} from "@/lib/plataformas-de-anuncio/rastreio/numeros-do-rodizio";
+  aparelhoDe,
+  origemDe,
+  parametrosDoClique,
+  referenciaDe,
+  tipoPeloNavegador,
+  visitanteDe,
+} from "@/lib/plataformas-de-anuncio/rastreio/leitura-do-acesso";
+import { linhasDoRelatorio } from "@/lib/plataformas-de-anuncio/rastreio/relatorio";
+import {
+  alertasDaRotacao,
+  fatiaEsperada,
+  saudeDosAlertas,
+  type AcessoAoVivo,
+  type EstadoDaRotacao,
+  type NumeroDaRotacao,
+} from "@/lib/plataformas-de-anuncio/rastreio/rotacao";
 import { enderecoComUtm } from "@/lib/plataformas-de-anuncio/rastreio/endereco-com-utm";
 import { linkDeOutroSetor, recorteDosLinks } from "@/lib/plataformas-de-anuncio/rastreio/recorte";
 import { lerAvulsos } from "@/lib/plataformas-de-anuncio/rastreio/telefone-avulso";
@@ -58,10 +69,14 @@ function adminFalso(opts: {
     return q;
   };
   const rpc = vi.fn(async () => ({ data: opts.fila ?? null, error: opts.erroFila ?? null }));
+  const insert = vi.fn(async (_linha: Record<string, unknown>) => ({ error: null }));
   return {
     rpc,
-    from: (nome: string) =>
-      tabela(nome === "ad_tracking_link_rodizio" ? (opts.rodizio ?? null) : (opts.link ?? null)),
+    insert,
+    from: (nome: string) => ({
+      ...tabela(nome === "ad_tracking_link_rodizio" ? (opts.rodizio ?? null) : (opts.link ?? null)),
+      insert,
+    }),
   };
 }
 
@@ -74,90 +89,204 @@ beforeEach(() => {
   m.dest.mockResolvedValue("https://wa.me/5551999990001?text=ok");
 });
 
-describe("detector de robô", () => {
-  it("prévia do WhatsApp e do Facebook não é gente", () => {
-    expect(ehRobo("WhatsApp/2.23.20.0 A")).toBe(true);
-    expect(ehRobo("facebookexternalhit/1.1")).toBe(true);
-    expect(ehRobo(null)).toBe(true);
-    expect(ehRobo("TelegramBot (like TwitterBot)")).toBe(true);
-    expect(ehRobo(HUMANO)).toBe(false);
+const acesso = (tipo: AcessoRecebido["tipo"] = "humano", busca = ""): AcessoRecebido => ({
+  tipo,
+  search: new URLSearchParams(busca),
+  headers: new Headers({ "user-agent": HUMANO }),
+  ip: "192.0.2.1",
+  host: "crm.test",
+});
+
+describe("quem abriu o link", () => {
+  const tipo = (ua: string | null, extra: Record<string, string> = {}, metodo = "GET") =>
+    tipoPeloNavegador(new Headers({ ...(ua ? { "user-agent": ua } : {}), ...extra }), metodo);
+
+  it("prévia, robô e gente", () => {
+    expect(tipo("WhatsApp/2.23.20.0 A")).toBe("previa");
+    expect(tipo("facebookexternalhit/1.1")).toBe("previa");
+    expect(tipo("TelegramBot (like TwitterBot)")).toBe("previa");
+    expect(tipo("curl/8.0")).toBe("robo");
+    expect(tipo(null)).toBe("robo");
+    expect(tipo(HUMANO, {}, "HEAD")).toBe("robo");
+    expect(tipo(HUMANO, { "sec-purpose": "prefetch" })).toBe("previa");
+    expect(tipo(HUMANO)).toBe("humano");
   });
 
   it("navegador de dentro do Telegram é gente", () => {
-    expect(ehRobo(`${HUMANO} Telegram-Android/11.4`)).toBe(false);
+    expect(tipo(`${HUMANO} Telegram-Android/11.4`)).toBe("humano");
+  });
+
+  it("aparelho pelo navegador, sem inventar", () => {
+    expect(aparelhoDe(HUMANO)).toEqual({ dispositivo: "celular", sistema: "iOS", navegador: null });
+    expect(aparelhoDe(null)).toEqual({ dispositivo: null, sistema: null, navegador: null });
+  });
+
+  it("UTM repetida vale a última; macro de anúncio não trocada é descartada", () => {
+    const { utm, ids } = parametrosDoClique(
+      new URLSearchParams(
+        "utm_source=nodz&utm_source=youtube&utm_campaign={campaign}&gclid=abc&utm_id=9",
+      ),
+    );
+    expect(utm).toMatchObject({ utm_source: "youtube", utm_campaign: null, utm_id: "9" });
+    expect(ids).toEqual({ gclid: "abc" });
+  });
+
+  it("a origem diz a prova dela, e sem prova é desconhecida", () => {
+    expect(origemDe("Instagram", {}, null)).toEqual({ origem: "instagram", prova: "utm" });
+    expect(origemDe(null, { gclid: "x" }, null)).toEqual({
+      origem: "google ads",
+      prova: "anuncio",
+    });
+    expect(origemDe(null, { fbclid: "x" }, "l.facebook.com/l.php")).toEqual({
+      origem: "meta",
+      prova: "anuncio",
+    });
+    expect(origemDe(null, {}, "m.youtube.com/watch")).toEqual({
+      origem: "youtube",
+      prova: "referencia",
+    });
+    expect(origemDe(null, {}, null)).toEqual({ origem: null, prova: null });
+  });
+
+  it("a página de onde veio perde a busca, que pode levar dado pessoal", () => {
+    const h = new Headers({ referer: "https://nodz.top/oferta?email=ana@x.com" });
+    expect(referenciaDe(h, "crm.test")).toBe("nodz.top/oferta");
+    expect(referenciaDe(new Headers({ referer: "https://crm.test/app" }), "crm.test")).toBeNull();
+  });
+
+  it("o visitante é um resumo que muda por empresa e por mês, sem o IP", () => {
+    const dia = new Date("2026-12-27T12:00:00Z");
+    const v = (org: string, quando = dia) => visitanteDe("s", org, "192.0.2.1", HUMANO, quando);
+    expect(v("a")).toBe(v("a"));
+    expect(v("a")).not.toBe(v("b"));
+    expect(v("a")).not.toBe(v("a", new Date("2027-01-27T12:00:00Z")));
+    expect(v("a")).not.toContain("192");
+    expect(visitanteDe("s", "a", null, HUMANO, dia)).toBeNull();
   });
 });
 
 describe("destino do rodízio", () => {
-  it("humano anda a fila e usa o número que ela devolveu", async () => {
+  it("humano anda a fila, usa o número que ela devolveu e fica registrado", async () => {
     const admin = adminFalso({
       rodizio: { link_id: "link-1" },
       link: LINK,
       fila: [{ numero_id: "s2", telefone: "55 51 99999-0002" }],
     });
-    const url = await destinoDoRodizio(admin as never, "comercial", new URLSearchParams(), false);
+    const destino = await destinoDoRodizio(
+      admin as never,
+      "comercial",
+      acesso("humano", "utm_source=youtube&fbclid=f1"),
+    );
     // O clique é gravado, mas o cliente vê só a mensagem: nada de `[ref:]`.
-    expect(url).toBe(`https://wa.me/5551999990002?text=${encodeURIComponent("Olá!")}`);
+    expect(destino).toEqual({
+      tipo: "abrir",
+      url: `https://wa.me/5551999990002?text=${encodeURIComponent("Olá!")}`,
+    });
     expect(admin.rpc).toHaveBeenCalledWith("fn_rodizio_proximo_numero", {
       p_link_id: "link-1",
       p_avancar: true,
     });
     expect(m.dest.mock.calls[0]![1].whatsapp_e164).toBe("+5551999990002");
-    // O número que recebeu fica no clique, para o painel somar por número.
-    expect(m.dest.mock.calls[0]![4]).toEqual({ rodizio_telefone: "5551999990002" });
+    // O clique da origem e o registro do acesso são o mesmo, com o número que recebeu.
+    const registro = admin.insert.mock.calls[0]![0];
+    expect(registro).toMatchObject({
+      organization_id: "org-a",
+      telefone: "5551999990002",
+      tipo: "humano",
+      resultado: "redirecionado",
+      origem: "youtube",
+      ids: { fbclid: "f1" },
+    });
+    expect(JSON.stringify(registro)).not.toContain("192.0.2.1");
+    expect(m.dest.mock.calls[0]![4]).toEqual({
+      id: registro.id,
+      rodizio_telefone: "5551999990002",
+    });
   });
 
-  it("robô não anda a fila nem grava clique", async () => {
+  it("robô não anda a fila nem grava clique, mas fica registrado como robô", async () => {
     const admin = adminFalso({
       rodizio: { link_id: "link-1" },
       link: LINK,
       fila: [{ numero_id: "s1", telefone: "5551999990001" }],
     });
-    const url = await destinoDoRodizio(admin as never, "comercial", new URLSearchParams(), true);
+    const destino = await destinoDoRodizio(admin as never, "comercial", acesso("robo"));
     expect(admin.rpc).toHaveBeenCalledWith("fn_rodizio_proximo_numero", {
       p_link_id: "link-1",
       p_avancar: false,
     });
     expect(m.dest).not.toHaveBeenCalled();
-    expect(url).toContain("https://wa.me/5551999990001");
-    expect(url).not.toContain("ref");
+    expect(admin.insert.mock.calls[0]![0].tipo).toBe("robo");
+    expect(destino).toMatchObject({ url: expect.stringContaining("https://wa.me/5551999990001") });
   });
 
-  it("fila fora do ar cai no número reserva, sem perder o lead", async () => {
+  it("grupo sem ninguém disponível mostra a contingência, nunca o número reserva", async () => {
     const admin = adminFalso({
-      rodizio: { link_id: "link-1" },
+      rodizio: {
+        link_id: "link-1",
+        grupo_id: "g1",
+        grupo: { contingencia_titulo: "Voltamos já", contingencia_url: "https://exemplo.com/a" },
+      },
       link: LINK,
-      erroFila: { message: "boom" },
+      fila: [],
     });
-    const url = await destinoDoRodizio(admin as never, "comercial", new URLSearchParams(), false);
-    expect(m.dest).toHaveBeenCalledTimes(1);
-    expect(url).toContain("https://wa.me/5551000000000");
+    expect(await destinoDoRodizio(admin as never, "comercial", acesso())).toEqual({
+      tipo: "contingencia",
+      contingencia: {
+        titulo: "Voltamos já",
+        mensagem: null,
+        rotulo: null,
+        url: "https://exemplo.com/a",
+      },
+    });
+    expect(m.dest).not.toHaveBeenCalled();
+    expect(admin.insert.mock.calls[0]![0].resultado).toBe("contingencia");
+  });
+
+  it("fila fora do ar: link sem grupo usa a reserva; com grupo, tenta de novo", async () => {
+    const semFila = { link: LINK, erroFila: { message: "boom" } };
+    expect(
+      await destinoDoRodizio(
+        adminFalso({ ...semFila, rodizio: { link_id: "link-1" } }) as never,
+        "comercial",
+        acesso(),
+      ),
+    ).toMatchObject({ url: expect.stringContaining("https://wa.me/5551000000000") });
+    const admin = adminFalso({ ...semFila, rodizio: { link_id: "link-1", grupo_id: "g1" } });
+    await expect(destinoDoRodizio(admin as never, "comercial", acesso())).rejects.toThrow("boom");
+    expect(admin.insert.mock.calls[0]![0].resultado).toBe("falha");
   });
 
   it("endereço fixo conta o clique e não toca na fila", async () => {
     const fixo = { link_id: "link-1", destino_url: "https://whatsapp.com/channel/abc" };
     const admin = adminFalso({ rodizio: fixo, link: LINK });
-    const ir = (semContar: boolean) =>
-      destinoDoRodizio(admin as never, "avisos", new URLSearchParams(), semContar);
-    expect(await ir(false)).toBe("https://whatsapp.com/channel/abc");
+    const url = { tipo: "abrir", url: "https://whatsapp.com/channel/abc" };
+    expect(await destinoDoRodizio(admin as never, "avisos", acesso())).toEqual(url);
     expect(m.dest).toHaveBeenCalledTimes(1);
-    expect(await ir(true)).toBe("https://whatsapp.com/channel/abc");
+    expect(await destinoDoRodizio(admin as never, "avisos", acesso("teste"))).toEqual(url);
     expect(m.dest).toHaveBeenCalledTimes(1);
     expect(admin.rpc).not.toHaveBeenCalled();
   });
 
   it("slug inexistente ou link desligado não redireciona", async () => {
-    expect(
-      await destinoDoRodizio(adminFalso({}) as never, "x1", new URLSearchParams(), false),
-    ).toBeNull();
-    expect(
-      await destinoDoRodizio(
-        adminFalso({ rodizio: { link_id: "link-1" } }) as never,
-        "x1",
-        new URLSearchParams(),
-        false,
-      ),
-    ).toBeNull();
+    for (const admin of [adminFalso({}), adminFalso({ rodizio: { link_id: "link-1" } })])
+      expect(await destinoDoRodizio(admin as never, "x1", acesso())).toEqual({ tipo: "nada" });
+  });
+});
+
+describe("página de contingência", () => {
+  it("escapa o que a empresa escreveu e só aceita https ou mailto no botão", async () => {
+    const r = paginaDeContingencia({
+      titulo: "<script>",
+      mensagem: null,
+      rotulo: "Falar",
+      url: "javascript:alert(1)",
+    });
+    const html = await r.text();
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain("wa.me");
   });
 });
 
@@ -226,6 +355,22 @@ describe("rota /r/<slug>", () => {
     expect(m.dest).not.toHaveBeenCalled();
   });
 
+  it("quem abre a lista toda em um minuto chega ao destino, sem contar", async () => {
+    m.rate.mockImplementation(async (balde: string) => ({
+      allowed: !balde.startsWith("rodizio-varredura:"),
+    }));
+    m.admin.mockReturnValue(
+      adminFalso({
+        rodizio: { link_id: "link-1" },
+        link: LINK,
+        fila: [{ telefone: "5551999990001" }],
+      }),
+    );
+    const r = await GET(req("comercial"), { params: Promise.resolve({ slug: "comercial" }) });
+    expect(r.headers.get("location")).toContain("https://wa.me/5551999990001");
+    expect(m.dest).not.toHaveBeenCalled();
+  });
+
   it("banco fora do ar não vira link morto: tenta de novo e a página recarrega sozinha", async () => {
     let falhas = 2;
     const fixo = { link_id: "link-1", destino_url: "https://exemplo.com/a" };
@@ -260,18 +405,15 @@ describe("o que o painel aceita gravar", () => {
     slug: "comercial",
     setor: null,
     destino_url: null,
-    numeros: [] as string[],
-    avulsos: [] as string[],
-    pular_caidos: true,
-    lote: 1,
+    grupo_id: null,
     message_template: "Olá!",
     use_case: "site",
     enabled: true,
   };
   const aceita = (v: object) => rodizioSchema.safeParse({ ...base, ...v }).success;
-  it("exige um número, um avulso ou um endereço fixo", () => {
+  it("exige um grupo ou um endereço fixo", () => {
     expect(aceita({})).toBe(false);
-    expect(aceita({ avulsos: ["5551999990001"] })).toBe(true);
+    expect(aceita({ grupo_id: "9029cccc-0000-4000-8000-000000000001" })).toBe(true);
     expect(aceita({ destino_url: "https://exemplo.com/a" })).toBe(true);
   });
   it("endereço fixo só em https", () => {
@@ -306,6 +448,14 @@ describe("período do painel em horário de São Paulo", () => {
   it("ontem, mês e tudo", () => {
     expect(intervaloDoPeriodo({ periodo: "ontem" }, agora).inicio).toBe("2026-11-25T03:00:00.000Z");
     expect(intervaloDoPeriodo({ periodo: "mes" }, agora).inicio).toBe("2026-11-01T03:00:00.000Z");
+    expect(intervaloDoPeriodo({ periodo: "15d" }, agora).inicio).toBe("2026-11-12T03:00:00.000Z");
+    expect(intervaloDoPeriodo({ periodo: "mes_anterior" }, agora)).toEqual({
+      inicio: "2026-10-01T03:00:00.000Z",
+      fim: "2026-11-01T03:00:00.000Z",
+    });
+    expect(
+      intervaloDoPeriodo({ periodo: "mes_anterior" }, new Date("2027-01-15T12:00:00Z")).inicio,
+    ).toBe("2026-12-01T03:00:00.000Z");
     expect(intervaloDoPeriodo({ periodo: "tudo" }, agora)).toEqual({ inicio: null, fim: null });
   });
 });
@@ -351,112 +501,155 @@ describe("período livre e comparação", () => {
   });
 });
 
-describe("resumo dos cliques", () => {
-  const link = (id: string, extra: object) => ({
-    id,
-    name: id,
-    setor: "Comercial",
-    produto: null,
-    enabled: true,
-    destino_url: null,
-    ...extra,
-  });
-  const links = [
-    link("a", { produto: "Super Links" }),
-    link("b", { setor: "Suporte" }),
-    link("c", { setor: "Lives", destino_url: "https://x.com/a" }),
-    link("d", {}),
-  ];
-  const utm = { source: "site", medium: "link", campaign: "x" };
-  const atual = {
-    tempo: [
-      { link_id: "a", quando: "2026-12-25", cliques: 3 },
-      { link_id: "a", quando: "2026-12-26", cliques: 2 },
-      { link_id: "b", quando: "2026-12-26", cliques: 4 },
-      { link_id: "c", quando: "2026-12-26", cliques: 1 },
-    ],
-    numero: [
-      { link_id: "a", telefone: "5551999990001", cliques: 4 },
-      { link_id: "a", telefone: null, cliques: 1 },
-      { link_id: "b", telefone: "5551999990001", cliques: 4 },
-      { link_id: "c", telefone: null, cliques: 1 },
-    ],
-    origem: [
-      { link_id: "a", ...utm, cliques: 5 },
-      { link_id: "b", ...utm, cliques: 4 },
+const numero = (n: string, extra: Partial<NumeroDaRotacao> = {}): NumeroDaRotacao => ({
+  membro_id: n,
+  numero_id: n,
+  telefone: `555199999000${n}`,
+  nome: `Comercial ${n}`,
+  ordem: Number(n),
+  peso: 1,
+  principal: false,
+  conectado: true,
+  pausado: false,
+  disponivel: true,
+  motivo: null,
+  desde: "2026-11-01T00:00:00Z",
+  cliques: 0,
+  hoje: 0,
+  dia: 0,
+  ultimo: null,
+  entrou_em: "2026-11-01T00:00:00Z",
+  ...extra,
+});
+const caido = { conectado: false, disponivel: false, motivo: "desconectado" } as const;
+
+function estado(
+  numeros: NumeroDaRotacao[],
+  recentes: Partial<EstadoDaRotacao["recentes"]> = {},
+  modo: "igual" | "ponderado" = "igual",
+): EstadoDaRotacao {
+  return {
+    agora: "2026-11-26T12:00:00Z",
+    total: 0,
+    hoje: 0,
+    unicos: 0,
+    sem_visitante: 0,
+    zerado_em: null,
+    recentes: {
+      hora: 0,
+      semana: 0,
+      primeiro: null,
+      dia: 0,
+      dia_no_crm: 0,
+      dia_conversas: 0,
+      dia_sem_utm: 0,
+      falhas: 0,
+      contingencias: 0,
+      ...recentes,
+    },
+    grupos: [
+      {
+        id: "g",
+        nome: "Comercial",
+        ativo: true,
+        modo,
+        links: [{ ativo: true }],
+        numeros,
+      } as unknown as EstadoDaRotacao["grupos"][number],
     ],
   };
-  const antes = {
-    tempo: [{ link_id: "a", quando: "2026-12-23", cliques: 10 }],
-    numero: [],
-    origem: [],
-  };
+}
 
-  it("soma por link, setor, produto, número e origem", () => {
-    const r = resumirCliques(links, atual, antes, ["2026-12-24", "2026-12-25", "2026-12-26"]);
-    expect([r.total, r.anterior]).toEqual([10, 10]);
-    expect(r.porLink[0]).toEqual({ chave: "a", cliques: 5, anterior: 10 });
-    expect(r.porSetor.map((f) => [f.chave, f.cliques])).toEqual([
-      ["Comercial", 5],
-      ["Suporte", 4],
-      ["Lives", 1],
-    ]);
-    expect(r.porNumero.map((f) => [f.chave, f.cliques])).toEqual([
-      ["5551999990001", 8],
-      ["fixo", 1],
-      ["sem", 1],
-    ]);
-    expect(r.evolucao.map((e) => e.cliques)).toEqual([0, 3, 7]);
-    expect(r.semAcesso.map((l) => l.id)).toEqual(["d"]);
-    expect(r.origens).toEqual([{ ...utm, cliques: 9 }]);
+describe("alertas e saúde da rotação", () => {
+  const textos = (e: EstadoDaRotacao) => alertasDaRotacao(e).map((a) => a.texto);
+  const saude = (e: EstadoDaRotacao) => saudeDosAlertas(alertasDaRotacao(e));
+
+  it("tudo conectado e equilibrado é operação normal", () => {
+    expect(saude(estado([numero("1", { dia: 10 }), numero("2", { dia: 10 })]))).toBe("normal");
   });
 
-  it("o filtro tira tudo o que é dos outros links", () => {
-    const r = resumirCliques([links[1]!], atual, antes, []);
-    expect([r.total, r.anterior, r.porNumero.length]).toEqual([4, 0, 1]);
+  it("um caiu: atenção, e avisa que só resta um", () => {
+    const e = estado([numero("1", { dia: 10 }), numero("2", caido)]);
+    expect(textos(e)).toEqual([
+      "Só um número disponível: ele recebe todos os cliques.",
+      "Número desconectado.",
+    ]);
+    expect(saude(e)).toBe("atencao");
   });
 
-  it("de zero para algo não é porcentagem", () => {
-    expect([variacao(5, 10), variacao(5, 0), variacao(5, null)]).toEqual([-50, null, null]);
+  it("todos caíram, ou falhou um redirecionamento: crítico", () => {
+    expect(saude(estado([numero("1", caido), numero("2", caido)]))).toBe("critico");
+    expect(saude(estado([numero("1")], { falhas: 1 }))).toBe("critico");
+  });
+
+  it("desequilíbrio e número esquecido, só entre quem ficou o dia todo na fila", () => {
+    expect(textos(estado([numero("1", { dia: 30 }), numero("2", { dia: 5 })]))).toEqual([
+      "Distribuição desequilibrada nas últimas 24 horas.",
+    ]);
+    expect(textos(estado([numero("1", { dia: 30 }), numero("2")]))).toEqual([
+      "Número conectado sem receber cliques há 24 horas.",
+    ]);
+    const voltou = numero("2", { desde: "2026-11-26T11:00:00Z" });
+    expect(textos(estado([numero("1", { dia: 30 }), voltou]))).toEqual([]);
+  });
+
+  it("pico, cliques sem conversa e campanha sem UTM", () => {
+    expect(
+      textos(
+        estado([numero("1")], {
+          hora: 60,
+          semana: 168,
+          primeiro: "2026-11-01T00:00:00Z",
+          dia: 60,
+          dia_no_crm: 60,
+          dia_conversas: 1,
+          dia_sem_utm: 40,
+        }),
+      ),
+    ).toEqual([
+      "Aumento anormal de cliques na última hora.",
+      "Muitos cliques e quase nenhuma conversa nas últimas 24 horas.",
+      "Mais da metade dos cliques das últimas 24 horas chegou sem UTM.",
+    ]);
+  });
+
+  it("no ponderado, a parte de quem caiu vai para os outros na proporção", () => {
+    const g = (extra: Partial<NumeroDaRotacao>) =>
+      estado(
+        [numero("1", { peso: 50 }), numero("2", { peso: 30 }), numero("3", { peso: 20, ...extra })],
+        {},
+        "ponderado",
+      ).grupos[0]!;
+    expect([...fatiaEsperada(g({})).values()]).toEqual([50, 30, 20]);
+    const fatias = fatiaEsperada(g(caido));
+    expect(fatias.get("1")).toBeCloseTo(62.5);
+    expect(fatias.get("2")).toBeCloseTo(37.5);
+    expect(fatias.get("3") ?? 0).toBe(0);
   });
 });
 
-describe("números do rodízio", () => {
-  const S1 = "11111111-1111-4111-8111-111111111111";
-  const S2 = "22222222-2222-4222-8222-222222222222";
-  const FORA = "5551988887777";
-  const fila = { id: "l1", numeros: [S1, S2], avulsos: [FORA] };
-
-  it("troca no mesmo lugar, e entre tipos vai para o fim da outra lista", () => {
-    const S3 = "33333333-3333-4333-8333-333333333333";
-    expect(trocarNumero(fila, S1, S3).numeros).toEqual([S3, S2]);
-    expect(trocarNumero(fila, FORA, S3)).toEqual({ ...fila, numeros: [S1, S2, S3], avulsos: [] });
-    // Quem já está na fila não entra duas vezes.
-    expect(trocarNumero(fila, S1, S2).numeros).toEqual([S2]);
-    expect(trocarNumero(fila, S3, S1)).toBe(fila);
-  });
-
-  it("entra no fim e sai sem deixar rastro", () => {
-    expect(comNumero(fila, "5551977776666").avulsos).toEqual([FORA, "5551977776666"]);
-    expect(comNumero(fila, S1)).toBe(fila);
-    expect(semNumero(fila, FORA).avulsos).toEqual([]);
-  });
-
-  it("junta conexões, avulsos e pausas pelo telefone", () => {
-    const crm = [
-      { id: S1, display_name: "Comercial", phone_number: "+55 51 99999-0001", status: "WORKING" },
-    ];
-    const r = montarNumeros(
-      crm,
-      [fila],
+describe("relatório em CSV", () => {
+  it("não deixa a UTM virar fórmula e diz desconhecida quando não sabe a origem", () => {
+    const [linha] = linhasDoRelatorio(
       [
-        { telefone: "5551999990001", apelido: null, pausado: true },
-        { telefone: FORA, apelido: "Reserva", pausado: false },
+        {
+          id: "c1",
+          criado_em: "2026-11-26T02:30:00Z",
+          tipo: "humano",
+          resultado: "redirecionado",
+          link_id: "x",
+          origem: null,
+          utm_campaign: "=1+1",
+          ids: {},
+          conversation_id: null,
+        } as unknown as AcessoAoVivo,
       ],
+      [],
     );
-    expect(r).toHaveLength(2);
-    expect(r[0]).toMatchObject({ chave: S1, doCrm: true, pausado: true, links: ["l1"] });
-    expect(r[1]).toMatchObject({ chave: FORA, doCrm: false, nome: "Reserva", links: ["l1"] });
+    expect(linha).toContain("2026-11-25 23:30:00");
+    expect(linha).toContain("desconhecida");
+    expect(linha).toContain("não identificada");
+    expect(linha).not.toMatch(/(^|,)=1/);
   });
 });
 

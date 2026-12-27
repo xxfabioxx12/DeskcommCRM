@@ -5,8 +5,11 @@
 // Não há "excluir": os cliques guardam a chave do link (FK sem cascata), e
 // apagar quebraria o histórico de origem. Desligar é o caminho.
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
 import { audit } from "@/lib/audit";
 import { quemMexeNosLinks } from "@/lib/plataformas-de-anuncio/rastreio/acesso";
+import { paraSlug } from "@/lib/plataformas-de-anuncio/rastreio/endereco-com-utm";
 import {
   numerosDeWhatsapp,
   rodizioSchema,
@@ -25,36 +28,60 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
     return {
       ok: false,
       error:
-        "Confira o nome, o endereço (letras minúsculas, números e hífen), o lote e escolha ao menos um número ou um destino que comece com https://.",
+        "Confira o nome, o endereço (letras minúsculas, números e hífen) e escolha um grupo de números ou um destino que comece com https://.",
     };
   const quem = await quemMexeNosLinks();
   if (!quem.ok) return quem;
-  const { id, slug, setor, produto, numeros, avulsos, pular_caidos, lote, destino_url, ...campos } =
-    parsed.data;
+  const { id, slug, setor, produto, destino_url, grupo_id: grupoPedido, ...campos } = parsed.data;
+  // Endereço fixo não reveza: fora do grupo.
+  const grupo_id = destino_url ? null : grupoPedido;
   const admin = createAdminClient();
 
-  // Só números da própria organização, não arquivados. O primeiro com telefone
-  // vira o número reserva do link (o núcleo exige um, mesmo no destino fixo).
   const lidas = await numerosDeWhatsapp(admin, quem.orgId).catch(() => null);
-  if (!lidas || numeros.some((n) => !lidas.some((s) => s.id === n)))
-    return { ok: false, error: "Algum número escolhido não existe mais. Atualize a página." };
+  if (!lidas) return { ok: false, error: "Não foi possível salvar este link. Tente novamente." };
   const recorte = recorteDosLinks(quem.bloqueados, lidas);
-  if (linkDeOutroSetor({ numeros, setor }, recorte)) return { ok: false, error: DE_OUTRO_SETOR };
   const telefoneDe = (id: string) =>
     lidas.find((s) => s.id === id)?.phone_number?.replace(/\D/g, "");
-  if (avulsos.some((a) => numeros.some((n) => telefoneDe(n) === a)))
-    return { ok: false, error: "Um dos números avulsos já está marcado na lista do CRM." };
-  const candidatos = destino_url ? lidas.map((s) => s.id) : numeros;
+
+  // Os números vêm do grupo, que tem de ser desta empresa. A cópia no link é a volta:
+  // a versão anterior do painel lê a fila dali.
+  let numeros: string[] = [];
+  let avulsos: string[] = [];
+  if (grupo_id) {
+    const { data: membros, error: erroMembros } = await admin
+      .from("ad_rodizio_grupos")
+      .select("id,setor,ad_rodizio_membros(numero_id,avulso,removido,ordem)")
+      .eq("organization_id", quem.orgId)
+      .eq("id", grupo_id)
+      .maybeSingle();
+    const grupo = membros as {
+      setor: string | null;
+      ad_rodizio_membros: {
+        numero_id: string | null;
+        avulso: string | null;
+        removido: boolean;
+        ordem: number;
+      }[];
+    } | null;
+    if (erroMembros || !grupo)
+      return { ok: false, error: "Este grupo não existe mais. Atualize a página." };
+    const vivos = grupo.ad_rodizio_membros
+      .filter((m) => !m.removido)
+      .sort((a, b) => a.ordem - b.ordem);
+    numeros = vivos.flatMap((m) => (m.numero_id ? [m.numero_id] : [])).slice(0, 30);
+    avulsos = vivos.flatMap((m) => (m.avulso ? [m.avulso] : [])).slice(0, 30);
+    if (linkDeOutroSetor({ numeros, setor: grupo.setor }, recorte))
+      return { ok: false, error: DE_OUTRO_SETOR };
+  }
+  if (linkDeOutroSetor({ numeros: [], setor }, recorte))
+    return { ok: false, error: DE_OUTRO_SETOR };
+  // O núcleo exige um número no link, mesmo no destino fixo: vale o primeiro com telefone.
+  const candidatos = numeros.length + avulsos.length > 0 ? numeros : lidas.map((s) => s.id);
   const reserva = [...candidatos.map(telefoneDe), ...avulsos].find(
     (t) => t && /^[1-9][0-9]{7,14}$/.test(t),
   );
   if (!reserva)
-    return {
-      ok: false,
-      error: destino_url
-        ? "Conecte ao menos um número de WhatsApp antes de criar links."
-        : "Nenhum número escolhido tem telefone conectado ainda.",
-    };
+    return { ok: false, error: "Conecte ao menos um número de WhatsApp antes de criar links." };
 
   const { data: dono } = await admin
     .from("ad_tracking_link_rodizio")
@@ -104,12 +131,10 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
     slug,
     setor: setor || null,
     produto: produto || null,
-    // Com endereço fixo a fila fica guardada: voltar ao rodízio não perde os números.
-    numeros,
-    avulsos,
-    pular_caidos,
-    lote,
+    // Com endereço fixo a fila antiga fica guardada.
+    ...(grupo_id ? { numeros, avulsos } : {}),
     destino_url,
+    grupo_id,
   };
   const { error: erroFila } = id
     ? await admin
@@ -145,9 +170,8 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
     resourceId: linkId,
     metadata: {
       slug,
-      lote,
-      numeros: fila.numeros.length,
-      avulsos: fila.avulsos.length,
+      link: campos.name,
+      grupo_id,
       destino_url,
       enabled: campos.enabled,
     },
@@ -156,42 +180,35 @@ export async function salvarLinkComRodizio(input: RodizioInput): Promise<Resulta
   return { ok: true, id: linkId };
 }
 
-/** Volta a fila para o 1º número, como o "Zerar contador" do Krysan. Não apaga cliques. */
-export async function zerarFilaDoRodizio(linkId: string): Promise<Resultado> {
-  const quem = await quemMexeNosLinks();
-  if (!quem.ok) return quem;
-  const admin = createAdminClient();
-  if (quem.bloqueados.length > 0) {
-    const [lidas, { data: atual }] = await Promise.all([
-      numerosDeWhatsapp(admin, quem.orgId).catch(() => null),
-      admin
-        .from("ad_tracking_link_rodizio")
-        .select("numeros,setor")
-        .eq("organization_id", quem.orgId)
-        .eq("link_id", linkId)
-        .maybeSingle(),
-    ]);
-    if (!lidas || !atual) return { ok: false, error: "Não foi possível zerar a fila deste link." };
-    const link = atual as { numeros: string[]; setor: string | null };
-    if (linkDeOutroSetor(link, recorteDosLinks(quem.bloqueados, lidas)))
-      return { ok: false, error: DE_OUTRO_SETOR };
+const loteSchema = z.object({
+  grupo_id: z.uuid(),
+  setor: z.string().trim().max(40).nullable(),
+  produto: z.string().trim().max(60).nullable(),
+  message_template: z.string().trim().min(1).max(900),
+  nomes: z.array(z.string().trim().min(1).max(100)).min(1).max(50),
+});
+
+/** Um link por nome, todos no mesmo grupo. Para no primeiro erro e diz quantos já nasceram. */
+export async function criarLinksEmLote(
+  input: z.infer<typeof loteSchema>,
+): Promise<{ ok: true; slugs: string[] } | { ok: false; error: string; slugs: string[] }> {
+  const lido = loteSchema.safeParse(input);
+  if (!lido.success)
+    return { ok: false, error: "Escreva um nome por linha, até 50 por vez.", slugs: [] };
+  const { nomes, ...comum } = lido.data;
+  const slugs: string[] = [];
+  for (const name of nomes) {
+    const slug = paraSlug(name);
+    const r = await salvarLinkComRodizio({
+      ...comum,
+      name,
+      slug,
+      destino_url: null,
+      use_case: "site",
+      enabled: true,
+    });
+    if (!r.ok) return { ok: false, error: r.error, slugs };
+    slugs.push(slug);
   }
-  const { data, error } = await admin
-    .from("ad_tracking_link_rodizio")
-    .update({ posicao: 0, no_lote: 0 })
-    .eq("organization_id", quem.orgId)
-    .eq("link_id", linkId)
-    .select("link_id")
-    .maybeSingle();
-  if (error || !data) return { ok: false, error: "Não foi possível zerar a fila deste link." };
-  await audit({
-    action: "ad_tracking_link_rodizio.reset",
-    actorUserId: quem.userId,
-    organizationId: quem.orgId,
-    resourceType: "ad_tracking_links",
-    resourceId: linkId,
-    metadata: {},
-  });
-  revalidatePath(TELA);
-  return { ok: true, id: linkId };
+  return { ok: true, slugs };
 }

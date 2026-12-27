@@ -392,6 +392,38 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "que a fila só usa número da própria organização.",
   },
   {
+    tabela: "ad_rodizio_grupos",
+    razao:
+      "tests/invariants/captura-de-clique-e-server-side.test.ts — fork 9029, mesmo " +
+      "teste deny-all dos links. " +
+      "tests/invariants/fork-9029-grupos-de-rotacao.test.ts prova que nenhuma empresa " +
+      "usa número ou grupo de outra.",
+  },
+  {
+    tabela: "ad_rodizio_membros",
+    razao:
+      "tests/invariants/captura-de-clique-e-server-side.test.ts — fork 9029, mesmo " +
+      "teste deny-all dos links. " +
+      "tests/invariants/fork-9029-grupos-de-rotacao.test.ts prova que nenhuma empresa " +
+      "usa número ou grupo de outra.",
+  },
+  {
+    tabela: "ad_rodizio_acessos",
+    razao:
+      "tests/invariants/captura-de-clique-e-server-side.test.ts — fork 9029, mesmo " +
+      "teste deny-all dos links. " +
+      "tests/invariants/fork-9029-grupos-de-rotacao.test.ts prova que nenhuma empresa " +
+      "usa número ou grupo de outra.",
+  },
+  {
+    tabela: "ad_rodizio_zeragens",
+    razao:
+      "tests/invariants/captura-de-clique-e-server-side.test.ts — fork 9029, mesmo " +
+      "teste deny-all dos links. " +
+      "tests/invariants/fork-9029-grupos-de-rotacao.test.ts prova que nenhuma empresa " +
+      "usa número ou grupo de outra.",
+  },
+  {
     tabela: "ad_rodizio_numeros",
     razao:
       "tests/invariants/captura-de-clique-e-server-side.test.ts — fork 9026, mesmo " +

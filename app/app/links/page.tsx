@@ -1,34 +1,27 @@
-// Links com rodízio (fork NODZ, migrations 9019 e 9026).
+// Links e Rotatividade (fork NODZ, migrations 9019, 9026 e 9029).
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import {
-  fichasDosNumeros,
-  montarNumeros,
   numerosDeOutroSetor,
   podeCuidarDosNumeros,
 } from "@/lib/plataformas-de-anuncio/rastreio/numeros-do-rodizio";
-import { cliquesDoPeriodo } from "@/lib/plataformas-de-anuncio/rastreio/painel-de-cliques";
-import {
-  intervaloAnterior,
-  intervaloDoPeriodo,
-  lerPeriodo,
-  marcasDoTempo,
-} from "@/lib/plataformas-de-anuncio/rastreio/periodo";
+import { lerPeriodo } from "@/lib/plataformas-de-anuncio/rastreio/periodo";
+import { linkDeOutroSetor, recorteDosLinks } from "@/lib/plataformas-de-anuncio/rastreio/recorte";
 import {
   listarLinksComRodizio,
-  metricasDoRodizio,
   numerosDeWhatsapp,
 } from "@/lib/plataformas-de-anuncio/rastreio/rodizio";
-import { linkDeOutroSetor, recorteDosLinks } from "@/lib/plataformas-de-anuncio/rastreio/recorte";
-import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
+import { estadoDaRotacao } from "@/lib/plataformas-de-anuncio/rastreio/rotacao-leitura";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PainelDeLinks } from "./_painel";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Links" };
+export const metadata: Metadata = { title: "Links e Rotatividade" };
 
 export default async function LinksPage({
   searchParams,
@@ -42,53 +35,43 @@ export default async function LinksPage({
     redirect("/403");
 
   const params = await searchParams;
-  const pedido = lerPeriodo(params);
-  const agora = new Date();
-  const intervalo = intervaloDoPeriodo(pedido, agora);
-  const antes = intervaloAnterior(intervalo, agora);
   const admin = createAdminClient();
-  const [
-    links,
-    metricas,
-    cliques,
-    cliquesAntes,
-    numeros,
-    fichas,
-    podeCuidar,
-    bloqueados,
-    capacidades,
-  ] = await Promise.all([
+  const [links, estado, numeros, podeCuidar, bloqueados, capacidades] = await Promise.all([
     listarLinksComRodizio(admin, org.orgId).catch(() => null),
-    metricasDoRodizio(admin, org.orgId, intervalo).catch(() => null),
-    cliquesDoPeriodo(admin, org.orgId, intervalo).catch(() => null),
-    antes ? cliquesDoPeriodo(admin, org.orgId, antes).catch(() => null) : null,
+    estadoDaRotacao(admin, org.orgId).catch(() => null),
     numerosDeWhatsapp(admin, org.orgId).catch(() => null),
-    fichasDosNumeros(admin, org.orgId).catch(() => null),
     podeCuidarDosNumeros(admin, user, org),
     numerosDeOutroSetor(admin, user, org).catch(() => null),
     capacidadesDaOrganizacao(admin, org.orgId),
   ]);
   // O painel é de quem o usa. Com link criado a tela abre mesmo se a leitura da
-  // capacidade falhar: esconder o rodízio de quem depende dele seria pior.
+  // capacidade falhar: esconder a rotação de quem depende dela seria pior.
   if (links?.length === 0 && !capacidades.includes("links_com_rodizio")) redirect("/app");
-  const lidos = numeros !== null && fichas !== null && bloqueados !== null;
+  const lidos = links !== null && estado !== null && numeros !== null && bloqueados !== null;
   const recorte = recorteDosLinks(bloqueados ?? [], numeros ?? []);
-  const linksAlheios = (links ?? []).filter((l) => linkDeOutroSetor(l, recorte));
+  const alheio = (ids: (string | null)[], setor: string | null) =>
+    linkDeOutroSetor({ numeros: ids.filter((x) => x !== null), setor }, recorte);
 
   return (
     <PainelDeLinks
       links={links}
-      metricas={metricas}
-      cliques={cliques}
-      cliquesAntes={cliquesAntes}
-      marcas={marcasDoTempo(intervalo, cliques?.tempo.map((c) => c.quando) ?? [], agora)}
-      numeros={numeros ?? []}
-      gestao={lidos ? montarNumeros(numeros, links ?? [], fichas) : []}
-      alheios={[...recorte.numeros, ...linksAlheios.flatMap((l) => [l.id, ...l.avulsos])]}
-      numerosIndisponiveis={!lidos}
-      pedido={pedido}
+      estadoInicial={estado}
+      numeros={(numeros ?? []).filter((n) => !recorte.numeros.has(n.id))}
+      alheios={[
+        ...(links ?? []).filter((l) => alheio(l.numeros, l.setor)).map((l) => l.id),
+        ...(estado?.grupos ?? [])
+          .filter((g) =>
+            alheio(
+              g.numeros.map((n) => n.numero_id),
+              g.setor,
+            ),
+          )
+          .map((g) => g.id),
+      ]}
+      pedidoInicial={lerPeriodo(params)}
       abaInicial={params.aba}
-      podeCuidar={podeCuidar && lidos && links !== null}
+      podeCuidar={podeCuidar && lidos}
+      podeZerar={lidos && podeAdministrarEmpresa(user, org)}
       idioma={user.idioma}
     />
   );

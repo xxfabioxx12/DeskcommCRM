@@ -48,6 +48,12 @@ export const AUDIT_ACTIONS = [
   "ad_tracking_link_rodizio.reset",
   "ad_rodizio_numero.updated",
   "ad_rodizio_numero.replaced",
+  "ad_rodizio_grupo.created",
+  "ad_rodizio_grupo.updated",
+  "ad_rodizio_grupo.numbers_updated",
+  "ad_rodizio_clicks.reset",
+  "ad_rodizio_clicks.reset_undone",
+  "ad_rodizio_report.exported",
   "auth.login_success",
   "auth.login_failed",
   /** Teto de tentativas barrou antes de chegar ao provedor (issue #64). */

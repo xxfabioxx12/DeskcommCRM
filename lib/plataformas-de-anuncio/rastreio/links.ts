@@ -57,8 +57,8 @@ export async function destinoDoLink(
   link: LinkRastreavel,
   search: URLSearchParams,
   headers?: Headers,
-  /** Fork NODZ (9026): o número do rodízio que recebeu o clique. */
-  extra: { rodizio_telefone?: string } = {},
+  /** Fork NODZ: o número do rodízio que recebeu o clique (9026) e o id do acesso (9029). */
+  extra: { rodizio_telefone?: string; id?: string } = {},
 ): Promise<string> {
   const entradas = Object.fromEntries(search.entries());
   const ids = lerIdentificadoresGoogle(entradas);
