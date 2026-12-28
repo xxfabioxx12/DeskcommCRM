@@ -75,7 +75,8 @@ update public.conversations c set last_message_at = now() - (o.r * interval '7 m
 create temp table nunca as select id, row_number() over (order by md5(id::text||'x')) r from public.conversations
   where organization_id='{ORG}' and assigned_to_user_id is null and status='open' order by md5(id::text||'x') limit 632;
 delete from public.messages m using nunca n where m.conversation_id=n.id and m.direction='inbound' and n.r > 2;
-update public.conversations c set awaiting_since = null, last_inbound_at = null from nunca n where n.id=c.id;""")
+update public.conversations c set awaiting_since = null, last_inbound_at = null from nunca n where n.id=c.id;
+delete from public.messages m using nunca n where m.conversation_id=n.id and m.direction='outbound' and m.sent_at < now() - interval '6 hours 30 minutes';""")
 # dono da função como em produção
 sql("""set auto_explain.log_min_duration = -1;
 create role supabase_admin superuser login;
@@ -200,6 +201,14 @@ for q in ("admin", "atendente"):
         ok(f"{q} {16 if dz else 14}: número = lista", depois[(q, "lista")], depois[(q, dz)]["fila"])
         ok(f"{q} {16 if dz else 14}: resto das contagens igual", {k: v for k, v in antes[(q, dz)].items() if k not in ("fila", "por_fila")},
            {k: v for k, v in depois[(q, dz)].items() if k not in ("fila", "por_fila")})
+
+IDX = "dc28_messages_inbound_por_conversa"
+print("msgs por conversa sem entrada:", sql("set auto_explain.log_min_duration=-1;\nselect round(count(m.id)::numeric/count(distinct c.id),1) from public.conversations c join public.messages m on m.conversation_id=c.id where c.last_inbound_at is null and c.assigned_to_user_id is null and c.status='open';"))
+sql(f"set auto_explain.log_min_duration = -1;\ncreate index {IDX} on public.messages (conversation_id) where direction='inbound';\nanalyze public.messages;")
+indice = rodada("COM ÍNDICE parcial de mensagens recebidas (opção, fora do pacote)", True)
+ok("índice não muda nenhum número", depois, indice)
+print("tamanho do índice:", sql(f"set auto_explain.log_min_duration=-1;\nselect pg_size_pretty(pg_relation_size('{IDX}'));"))
+sql(f"set auto_explain.log_min_duration = -1;\ndrop index public.{IDX};")
 
 print("\n=== VOLTA")
 aplicar(V); ok("volta: funções iguais às de antes", F0, foto()); ok("volta: campo removido", "0", campo())
