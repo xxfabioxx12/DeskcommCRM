@@ -1,10 +1,17 @@
 "use client";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useEffect, useRef } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import {
+  agendarAtualizacaoDasContagens,
+  agendarRecargaDasConversas,
+} from "@/hooks/inbox/recargaDasConversas";
 import { apiClient } from "@/lib/api/client";
 
 const DEBOUNCE_MS = 1500;
+
+type Conversa = { id: string; unread_count_for_assignee?: number | null };
+const lida = (c: Conversa): Conversa => ({ ...c, unread_count_for_assignee: 0 });
 
 /**
  * Marca a conversa como lida após permanecer em foco (EPIC-03 S-03.10).
@@ -20,16 +27,18 @@ export function useMarkAsRead(conversationId: string | null, unread: number) {
     mutationFn: (id: string) =>
       apiClient.post<{ data: unknown }>(`/api/v1/conversations/${id}/mark-read`, {}),
     onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: ["conversations"] });
-      qc.invalidateQueries({ queryKey: ["conversation", id] });
-      // O contador do topo vive em `["conversation-counts", orgId, sufixo]` e o
-      // crachá da Fila do menu na mesma família, com `fila` no fim
-      // (useConversationCounts, #4326). O casamento por prefixo do react-query
-      // compara elemento a elemento: nem `["conversations"]` nem
-      // `["conversation", id]` alcançam essa família — era por isso que o negrito
-      // sumia e o número ficava parado até recarregar a página. Invalidar a
-      // família inteira acompanha também os sufixos que não estão na tela agora.
-      qc.invalidateQueries({ queryKey: ["conversation-counts"] });
+      // Zera na tela sem esperar o servidor; o resto vem na recarga agrupada.
+      qc.setQueriesData<InfiniteData<{ data: Conversa[] }>>({ queryKey: ["conversations"] }, (lista) =>
+        lista?.pages && {
+          ...lista,
+          pages: lista.pages.map((p) => ({ ...p, data: p.data.map((c) => (c.id === id ? lida(c) : c)) })),
+        },
+      );
+      qc.setQueryData<Conversa>(["conversation", id], (c) => c && lida(c));
+      agendarRecargaDasConversas(qc, { manterPaginas: true });
+      // A família inteira `["conversation-counts", …]` (#998): o número do topo
+      // e o da Fila acompanham, na janela das contagens.
+      agendarAtualizacaoDasContagens(qc);
     },
   });
 
