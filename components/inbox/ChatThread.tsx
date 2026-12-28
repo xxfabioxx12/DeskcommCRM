@@ -227,6 +227,9 @@ export function ChatThread({
 
   // Sem resposta em 4 s o esqueleto passa a dizer o que há e a oferecer saída.
   const [demorou, setDemorou] = useState<string | null>(null);
+  // Cada "Tentar novamente" zera o relógio: o cancelar-e-pedir acontece sem o
+  // `isLoading` mudar na tela, e o aviso ficaria parado como se nada tivesse sido feito.
+  const [tentativa, setTentativa] = useState(0);
   useEffect(() => {
     if (!q.isLoading) return;
     const relogio = setTimeout(() => setDemorou(conversationId), 4_000);
@@ -234,7 +237,7 @@ export function ChatThread({
       clearTimeout(relogio);
       setDemorou(null);
     };
-  }, [q.isLoading, conversationId]);
+  }, [q.isLoading, conversationId, tentativa]);
 
   const lastItem = items[items.length - 1];
   const lastMessage = [...items].reverse().find((item) => item.kind === "message");
@@ -378,7 +381,10 @@ export function ChatThread({
         {demorou === conversationId && (
           <div role="status" className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
             <p>{t("As mensagens estão demorando para carregar.")}</p>
-            <Button size="sm" variant="outline" onClick={() => q.recomecar()}>
+            <Button size="sm" variant="outline" onClick={() => {
+              setTentativa((n) => n + 1);
+              void q.recomecar();
+            }}>
               {t("Tentar novamente")}
             </Button>
           </div>
