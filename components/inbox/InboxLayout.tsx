@@ -1,5 +1,6 @@
 "use client";
 import { useQueryClient } from "@tanstack/react-query";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgoraDaTela } from "@/hooks/system/useAgoraDaTela";
@@ -790,9 +791,20 @@ function InboxNoEscopo({
   // aí `inList` já a tem no primeiro render.
   const needsFetch = !!selectedId && !recuperando && !acessoEncerrado && (!inList || estado === "confirmada");
   const single = useConversation(selectedId, needsFetch, orgId ?? undefined);
+  // Trocar de aba tira a conversa aberta das linhas na tela. Até a leitura avulsa
+  // responder, vale a cópia que a lista anterior já tinha: com a rede parada o
+  // painel dizia "Selecione uma conversa" sobre a conversa aberta (DC-20261228-01).
+  const copiaDaLista = (): ConversationWithContact | null => {
+    if (!selectedId || ehRecusaDeAcesso(single.error) || !linhaPermitida(selectedId)) return null;
+    for (const [, lista] of qc.getQueriesData<{ pages?: Array<{ data: ConversationWithContact[] }> }>({ queryKey: ["conversations"] })) {
+      const linha = lista?.pages?.flatMap((p) => p.data).find((c) => c.id === selectedId);
+      if (linha) return linha;
+    }
+    return null;
+  };
   const selectedConversation: ConversationWithContact | null = recuperando || acessoEncerrado
     ? null
-    : estado === "confirmada" ? single.data ?? null : inList ?? single.data ?? null;
+    : estado === "confirmada" ? single.data ?? null : inList ?? single.data ?? copiaDaLista();
   useEffect(() => {
     if (estado === "confirmada" && single.error) registrarFalha(single.error);
   }, [estado, single.error, registrarFalha]);

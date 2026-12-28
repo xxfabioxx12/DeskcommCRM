@@ -74,7 +74,7 @@ let qc: QueryClient;
 
 beforeEach(() => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  lista.data.pages[0]!.data = [linha];
+  lista.data = { pages: [{ data: [linha], consultaIniciadaEm: 0 }], pageParams: [undefined] };
   get.mockImplementation(async (url) => {
     if (url === `/api/v1/conversations/${id}`) return { data: linha };
     if (url === "/api/v1/ai/automatico-ativo") return { data: { ativo: false } };
@@ -131,6 +131,20 @@ describe("trocar de aba", () => {
     await abrirETrocarDeAba();
     fireEvent.click(screen.getByRole("button", { name: /Conversas/ }));
     await conversaFechadaNaAbaNova();
+  });
+
+  // Rede parada: a aba nova não tem a conversa e a leitura avulsa não responde.
+  it("a conversa aberta continua na tela quando a aba nova não a tem e a rede parou", async () => {
+    qc.setQueryData(["conversations", { tab: "all" }], lista.data);
+    get.mockImplementation(() => new Promise(() => {}));
+    render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
+    lista.data = { ...lista.data, pages: [{ data: [], consultaIniciadaEm: 0 }] };
+
+    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+
+    expect(screen.getByRole("heading", { name: "Cliente da lista" })).toBeVisible();
+    expect(screen.queryByText("Selecione uma conversa")).toBeNull();
   });
 
   // O defeito que reprovou a primeira versão: a aba de antes voltava por cima.
