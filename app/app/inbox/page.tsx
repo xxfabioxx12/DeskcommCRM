@@ -13,6 +13,8 @@ import { carregarModulosDaLateral } from "@/app/actions/inbox/modulosDaLateral";
 import { carregarAbasDaInbox } from "@/app/actions/inbox/abasDaInbox";
 import { lerLayoutDaExtensaoDaOrganizacao } from "@/lib/extensions/layout-da-organizacao";
 import { configAssinatura } from "@/lib/messaging/assinatura";
+import { lerAutomaticoAtivo, seJaChegou } from "@/lib/inbox/automatico-inicial";
+import { roleAtLeast } from "@/lib/auth/types";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Inbox" };
@@ -34,6 +36,11 @@ export default async function InboxPage({
       />
     );
   }
+  // Corre em paralelo com tudo abaixo; a régua de quem pode é a de `ai.automatico.view`.
+  const automaticoPendente =
+    (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg.role, "agent")
+      ? lerAutomaticoAtivo(activeOrg.orgId)
+      : Promise.resolve(undefined);
   const dbTema = await createClient();
   const { data: organizacao } = await dbTema
     .from("organizations")
@@ -98,6 +105,7 @@ export default async function InboxPage({
   // #6512: o instante do SERVIDOR vai por prop para o primeiro render da Inbox
   // ser idêntico ao HTML — o relógio de quem lê só decide depois de hidratar.
   const agoraInicial = new Date().toISOString();
+  const automatico = await seJaChegou(automaticoPendente);
   return (
     <InboxLayout
       visualBarbearia={visualBarbearia}
@@ -110,6 +118,7 @@ export default async function InboxPage({
       abasDaInbox={abasDaInbox}
       assinaHumanos={assinaHumanos}
       agoraInicial={agoraInicial}
+      automaticoInicial={automatico === undefined ? null : { orgId: activeOrg.orgId, ativo: automatico }}
     />
   );
 }
