@@ -174,13 +174,16 @@ describe("contagens no recorte de setor", () => {
 
 describe("as leituras das contagens não engolem a falha", () => {
   it("recorte do atendente e setor escolhido lançam; a lista continua como antes", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    const linhas = vi.spyOn(console, "error").mockImplementation(() => {});
     const real = await vi.importActual<Recorte>("@/lib/inbox/recorte-do-setor");
     // A leitura do papel falha (rpc) e a do setor escolhido também (cliente de serviço).
     estado.erro = { message: "banco fora", code: "57014" };
     await expect(real.recorteDoSetorPara(ORG, EU)).rejects.toThrow("banco fora");
     await expect(real.idsDoSetorEscolhido(ORG, "Comercial", { estrito: true })).rejects.toThrow("banco fora");
+    // No estrito quem registra é a rota, com o caminho: uma linha por falha, não duas.
+    expect(linhas).not.toHaveBeenCalled();
     await expect(real.idsDoSetorEscolhido(ORG, "Comercial")).resolves.toBeNull();
+    expect(linhas).toHaveBeenCalledTimes(1);
     vi.restoreAllMocks();
   });
 });
