@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InboxLayout } from "@/components/inbox/InboxLayout";
@@ -43,8 +43,11 @@ vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({
 }));
 vi.mock("@/hooks/inbox/useMarkAsRead", () => ({ useMarkAsRead: vi.fn() }));
 vi.mock("@/components/inbox/ConversationList", () => ({
-  ConversationList: ({ onSelect }: { onSelect: (id: string) => void }) => (
-    <button onClick={() => onSelect(id)}>Abrir Cliente da lista</button>
+  ConversationList: ({ onSelect, onMarcarLeitura }: { onSelect: (id: string) => void; onMarcarLeitura?: (id: string, naoLida: boolean) => void }) => (
+    <>
+      <button onClick={() => onSelect(id)}>Abrir Cliente da lista</button>
+      <button onClick={() => onMarcarLeitura?.(id, true)}>Marcar como não lida</button>
+    </>
   ),
 }));
 vi.mock("@/components/inbox/ConversationHeader", () => ({
@@ -89,13 +92,12 @@ describe("trocar de aba", () => {
   it("muda na hora, sem pedir a página, e mantém a conversa aberta", async () => {
     render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
-    const marca = window.history.state;
 
     fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
 
     expect(document.querySelector("output")).toHaveTextContent("closed");
     expect(window.location.search).toBe(`?filter=closed&id=${id}`);
-    expect(window.history.state).toEqual(marca);
+    expect(window.history.state).toBeNull();
     expect(filtros.at(-1)).toMatchObject({ status: "closed" });
     expect(replace).not.toHaveBeenCalled();
     expect(await screen.findByRole("heading", { name: "Cliente da lista" })).toBeVisible();
@@ -103,9 +105,82 @@ describe("trocar de aba", () => {
 
   it("duas trocas seguidas terminam na última", () => {
     render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
     fireEvent.click(screen.getByRole("button", { name: "Todas" }));
-    expect(window.location.search).toBe("?filter=all");
-    expect(filtros.at(-1)).toMatchObject({ exclude_archived: true });
+    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+    expect(document.querySelector("output")).toHaveTextContent("closed");
+    expect(window.location.search).toBe("?filter=closed");
+    expect(filtros.at(-1)).toMatchObject({ status: "closed" });
+  });
+
+  // Igual à produção: a entrada anterior do histórico é a da aba antiga.
+  it("voltar do navegador depois de trocar de aba leva à aba de antes, como em produção", async () => {
+    await abrirETrocarDeAba();
+
+    window.history.back();
+
+    await waitFor(() => expect(window.location.search).toBe("?filter=all"));
+  });
+
+  it("marcar como não lida depois de trocar de aba não devolve à aba antiga", async () => {
+    await abrirETrocarDeAba();
+    fireEvent.click(screen.getByRole("button", { name: "Marcar como não lida" }));
+    await conversaFechadaNaAbaNova();
+  });
+
+  it("o voltar da tela (celular) depois de trocar de aba fica na aba nova", async () => {
+    await abrirETrocarDeAba();
+    fireEvent.click(screen.getByRole("button", { name: /Conversas/ }));
+    await conversaFechadaNaAbaNova();
+  });
+
+  // O defeito que reprovou a primeira versão: a aba de antes voltava por cima.
+  const fechamentos = [
+    ["voltar do navegador", () => window.history.back()],
+    ["voltar da tela", () => fireEvent.click(screen.getByRole("button", { name: /Conversas/ }))],
+    ["marcar como não lida", () => fireEvent.click(screen.getByRole("button", { name: "Marcar como não lida" }))],
+  ] as const;
+
+  it.each(fechamentos)("aba, menu Inbox, abrir conversa e %s: fica na Fila", async (_nome, fechar) => {
+    window.history.replaceState(null, "", "/app/inbox");
+    const tela = <QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>;
+    const { rerender } = render(tela);
+    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+    // O link do menu para o próprio Inbox empilha o endereço e NÃO remonta a tela.
+    window.history.pushState(null, "", "/app/inbox");
+    rerender(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
+    expect(await screen.findByRole("heading", { name: "Cliente da lista" })).toBeVisible();
+
+    fechar();
+
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Cliente da lista" })).toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(window.location.search).toBe("");
+  });
+
+  it("depois de recarregar a página, marcar como não lida fica na aba nova", async () => {
+    const primeira = render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+    primeira.unmount();
+    render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
+    expect(await screen.findByRole("heading", { name: "Cliente da lista" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Marcar como não lida" }));
+
+    await conversaFechadaNaAbaNova();
   });
 });
+
+async function abrirETrocarDeAba() {
+  render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
+  fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+  expect(await screen.findByRole("heading", { name: "Cliente da lista" })).toBeVisible();
+}
+
+async function conversaFechadaNaAbaNova() {
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Cliente da lista" })).toBeNull());
+  await waitFor(() => expect(window.location.search).toBe("?filter=closed"));
+  expect(document.querySelector("output")).toHaveTextContent("closed");
+}
