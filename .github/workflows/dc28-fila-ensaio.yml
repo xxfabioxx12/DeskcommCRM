@@ -1,0 +1,15 @@
+name: dc28-fila-ensaio
+on:
+  push:
+    branches: ["deskcom/DC-20261228-01-fila-ensaio"]
+permissions:
+  contents: read
+jobs:
+  ensaio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/dc28/fila.py
