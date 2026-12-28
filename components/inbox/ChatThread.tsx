@@ -16,6 +16,7 @@ import { semBaloesVazios } from "@/lib/inbox/baloes-vazios";
 import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
 import { NoteCard } from "./NoteCard";
 import { PassagemCard } from "./PassagemCard";
+import { FalhaDasPassagens } from "./FalhaDasPassagens";
 import { useThreadAutoScroll } from "@/hooks/inbox/useThreadAutoScroll";
 import { useMessagesRealtime } from "@/hooks/inbox/useMessagesRealtime";
 import type { AncoraDaConversa } from "@/hooks/inbox/useRecuperacaoDaConversa";
@@ -442,6 +443,7 @@ export function ChatThread({
           </Button>
         </div>
       )}
+      <FalhaDasPassagens conversationId={conversationId} />
       {termo && (
         <div className="px-4 py-1 text-xs text-muted-foreground" role="status">
           {t("Resultados nas mensagens carregadas")}: {resultados.size}

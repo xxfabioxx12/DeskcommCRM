@@ -13,6 +13,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { rotuloDoStatus, tomDoStatus } from "@/lib/followup/eventos-legiveis";
 import type { NegocioNaTela } from "@/lib/followup/negocio-do-roteiro";
 import { ListChecks } from "@/lib/ui/icons";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 interface Props {
   contactId: string;
@@ -109,15 +111,26 @@ export function RoteirosDoContato({ contactId, variante = "ficha" }: Props) {
   const t = useT();
   const { activeOrg } = useAuth();
   const ligado = activeOrg?.modulos_ligados?.includes("fluxos_atendimento") === true;
-  const { data, isLoading } = useRoteirosDoContato(contactId, ligado);
+  const { data, isLoading, isError, error, refetch } = useRoteirosDoContato(contactId, ligado);
 
   if (!ligado) return null;
   if (isLoading) return <Skeleton className="h-16 w-full" />;
-  if (!data || data.length === 0) return null;
+  if (isError && ehRecusaDeAcesso(error)) return null;
+  const aviso = isError ? (
+    <FalhaDoBloco
+      testid="falha-dos-roteiros"
+      className="mb-2"
+      mensagem={t("Não foi possível carregar os roteiros de atendimento.")}
+      desatualizado={Boolean(data?.length)}
+      onTentar={() => void refetch()}
+    />
+  ) : null;
+  if (!data || data.length === 0) return aviso;
 
   const compacto = variante === "painel";
   const conteudo = (
     <div className="space-y-4" data-testid="roteiros-do-contato">
+      {aviso}
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         <ListChecks size={16} aria-hidden className="text-text-muted" />
         {t("Respostas dos roteiros de atendimento")}
