@@ -18,8 +18,8 @@
  *
  * ─── Onde a troca é OBSERVADA ──────────────────────────────────────────────
  *
- * Não é a ingestão: `handleSessionStatus` só LÊ `phone_number`. Quem regrava é o
- * health check ao vivo de `GET /api/v1/channel-sessions/[id]`, quando a Central
+ * A ingestão só grava o PRIMEIRO número (coluna vazia, no `WORKING`). Quem
+ * REGRAVA é o health check ao vivo de `GET /api/v1/channel-sessions/[id]`, quando a Central
  * consulta a conexão — e é lá que a comparação acontece, porque é lá que o
  * número novo fica conhecido (`numeroObservadoDaSessao`, só `WORKING`).
  *

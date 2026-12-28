@@ -62,6 +62,8 @@ import {
   registrarMensagemIgnorada,
   type ChatIdentidade,
 } from "@/lib/escalacao/numero-interno-de-aviso";
+import { numeroObservadoDaSessao } from "@/lib/channels/numero-observado";
+import { desfechoDoNumeroPareado } from "@/lib/channels/troca-de-numero";
 import { consumirRespostaDoSuporteNoWhatsApp } from "@/lib/escalacao/resposta-whatsapp-ao-caso";
 import { pularPausaDaProspeccaoSemResposta } from "@/lib/prospecting/pausa-antes-da-resposta";
 import { MOTIVO_PAUSA_PULADA_MENSAGEM_DO_APARELHO_IGNORADA } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
@@ -2309,10 +2311,53 @@ interface SessionStatusRow extends Session {
   warmup_started_at: string | null;
 }
 
+/**
+ * Grava o número de uma conexão que ainda não tem nenhum, a partir do `me` que o
+ * próprio `session.status` traz. Antes, só a tela (`GET /channel-sessions/[id]`)
+ * gravava: fechou a tela antes, o número ficava vazio.
+ *
+ * Só o PRIMEIRO pareamento. A troca de número continua na rota, que é quem
+ * reinicia o aquecimento: gravar o número novo aqui faria a rota ler "mesmo
+ * número" e o aquecimento nunca recomeçaria.
+ *
+ * Gravação à parte do status: recusa do índice de número único (`23505`) ou
+ * falha do banco não pode desfazer o `WORKING` nem derrubar o evento.
+ */
+async function gravarNumeroDoPrimeiroPareamento(
+  admin: Admin,
+  session: SessionStatusRow,
+  status: string,
+  me: unknown,
+): Promise<void> {
+  const jid = (me as { id?: unknown } | null | undefined)?.id;
+  const observado = numeroObservadoDaSessao({
+    jid: typeof jid === "string" ? jid : null,
+    statusAoVivo: status,
+    gravado: null,
+  });
+  if (!observado || !/^\d{8,15}$/.test(observado)) return;
+  if (desfechoDoNumeroPareado(null, observado) !== "primeiro_pareamento") return;
+  const { error } = await admin
+    .from("channel_sessions")
+    .update({ phone_number: observado })
+    .eq("organization_id", session.organization_id)
+    .eq("id", session.id)
+    // Só na coluna vazia: evento repetido, atrasado ou reprocessado não sobrescreve.
+    .is("phone_number", null)
+    .is("archived_at", null);
+  if (error) {
+    logger.warn("waha.ingest: número da conexão não gravado no WORKING", {
+      channel_session_id: session.id,
+      codigo: error.code,
+    });
+  }
+}
+
 async function handleSessionStatus(
   admin: Admin,
   session: SessionStatusRow,
   p: WahaPayload,
+  me: unknown,
 ): Promise<void> {
   const status = (p.status ?? "").toUpperCase() || null;
   if (!status) return;
@@ -2430,6 +2475,8 @@ async function handleSessionStatus(
   } else {
     await atualizar;
   }
+
+  if (numero === null) await gravarNumeroDoPrimeiroPareamento(admin, session, status, me);
 
   // ─── E agora alguém precisa SABER ────────────────────────────────────────
   //
@@ -2855,6 +2902,6 @@ export async function dispatchWahaEvent(
   } else if (eventType === "call.received") {
     await handleCallReceived(admin, session, payload);
   } else if (eventType === "session.status" || eventType === "state.change") {
-    await handleSessionStatus(admin, session, payload);
+    await handleSessionStatus(admin, session, payload, (envelope as { me?: unknown }).me);
   }
 }
