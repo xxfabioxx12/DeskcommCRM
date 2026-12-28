@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InboxLayout } from "@/components/inbox/InboxLayout";
@@ -103,9 +103,22 @@ describe("trocar de aba", () => {
 
   it("duas trocas seguidas terminam na última", () => {
     render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
     fireEvent.click(screen.getByRole("button", { name: "Todas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+    expect(document.querySelector("output")).toHaveTextContent("closed");
+    expect(window.location.search).toBe("?filter=closed");
+    expect(filtros.at(-1)).toMatchObject({ status: "closed" });
+  });
+
+  it("voltar do navegador depois de trocar de aba fecha a conversa e volta à lista", async () => {
+    render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+    expect(await screen.findByRole("heading", { name: "Cliente da lista" })).toBeVisible();
+
+    window.history.back();
+
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Cliente da lista" })).toBeNull());
     expect(window.location.search).toBe("?filter=all");
-    expect(filtros.at(-1)).toMatchObject({ exclude_archived: true });
   });
 });
