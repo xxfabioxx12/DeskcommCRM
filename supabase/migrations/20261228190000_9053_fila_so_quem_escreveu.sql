@@ -11,6 +11,7 @@ returns boolean
 language plpgsql
 stable
 security invoker
+set search_path = public
 cost 10
 as $fn$
 begin
@@ -54,6 +55,17 @@ with acesso as materialized (
   select contact_id, do_usuario from public.fn_inbox_pessoais(p_org, p_usuario)
 ), auto as materialized (
   select channel_session_id, comando from public.fn_inbox_automatico_por_numero(p_org)
+), sem_data as materialized (
+  -- Mesma regra de cliente_ja_escreveu, para quem não tem a data: numa consulta
+  -- só, porque uma por conversa custava 4x a contagem (ensaio no CI).
+  select c.id from public.conversations c
+   where 'so_quem_escreveu' = any(p_comandos)
+     and c.organization_id = p_org
+     and c.last_inbound_at is null
+     and exists (select 1 from public.messages m
+                  where m.conversation_id = c.id
+                    and m.organization_id = p_org
+                    and m.direction = 'inbound')
 ), base as materialized (
   select
     c.status,
@@ -87,7 +99,9 @@ with acesso as materialized (
     (p_usuario is not null and c.assigned_to_user_id = p_usuario)
       or c.id = any(p_participadas) as minha,
     -- Só quem pede a regra (o app novo) paga e aplica; a chamada de antes conta igual.
-    case when 'so_quem_escreveu' = any(p_comandos) then public.cliente_ja_escreveu(c) else true end as na_fila
+    'so_quem_escreveu' <> all(p_comandos)
+      or c.last_inbound_at is not null
+      or c.id in (select s.id from sem_data s) as na_fila
   from public.conversations c
   cross join acesso
   left join pessoais p on p.contact_id = c.contact_id
@@ -185,6 +199,17 @@ with acesso as materialized (
   select contact_id, do_usuario from public.fn_inbox_pessoais(p_org, p_usuario)
 ), auto as materialized (
   select channel_session_id, comando from public.fn_inbox_automatico_por_numero(p_org)
+), sem_data as materialized (
+  -- Mesma regra de cliente_ja_escreveu, para quem não tem a data: numa consulta
+  -- só, porque uma por conversa custava 4x a contagem (ensaio no CI).
+  select c.id from public.conversations c
+   where 'so_quem_escreveu' = any(p_comandos)
+     and c.organization_id = p_org
+     and c.last_inbound_at is null
+     and exists (select 1 from public.messages m
+                  where m.conversation_id = c.id
+                    and m.organization_id = p_org
+                    and m.direction = 'inbound')
 ), base as materialized (
   select
     c.status,
@@ -218,7 +243,9 @@ with acesso as materialized (
     (p_usuario is not null and c.assigned_to_user_id = p_usuario)
       or c.id = any(p_participadas) as minha,
     -- Só quem pede a regra (o app novo) paga e aplica; a chamada de antes conta igual.
-    case when 'so_quem_escreveu' = any(p_comandos) then public.cliente_ja_escreveu(c) else true end as na_fila
+    'so_quem_escreveu' <> all(p_comandos)
+      or c.last_inbound_at is not null
+      or c.id in (select s.id from sem_data s) as na_fila
   from public.conversations c
   cross join acesso
   left join pessoais p on p.contact_id = c.contact_id
