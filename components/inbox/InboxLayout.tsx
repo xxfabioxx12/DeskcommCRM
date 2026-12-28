@@ -1,8 +1,9 @@
 "use client";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgoraDaTela } from "@/hooks/system/useAgoraDaTela";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth, usePermission } from "@/hooks/auth/AuthProvider";
 import { useSectors } from "@/hooks/team/useSectors";
@@ -166,6 +167,18 @@ const MARCA_DO_INBOX = "inboxProfundidade";
  * `pushState` (`copyNextJsInternalHistoryState`), então a marca sobrevive.
  * Devolve `"pelo-historico"` quando quem troca a seleção é o `popstate`.
  */
+/**
+ * A aba muda na tela na hora (DC-20261228-01). `router.replace` pedia a página ao
+ * servidor e a aba só mudava quando ele respondia; a History API troca a URL e o
+ * `useSearchParams` acompanha sem ida ao servidor. A entrada fica SEM a marca do
+ * Inbox, como em produção: fechar a conversa troca no lugar, sem voltar à aba antiga.
+ */
+function trocarAbaNaUrl(pathname: string, aba: string): void {
+  const params = new URLSearchParams(window.location.search);
+  params.set("filter", aba);
+  window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
+}
+
 export function navegarNoInbox(
   url: string,
   de: string | null,
@@ -392,7 +405,6 @@ function InboxNoEscopo({
   const supportReadonly = user.support?.access_mode === "support_readonly";
   const orgId = activeOrg?.orgId ?? null;
 
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const abaDaUrl = searchParams.get("filter");
@@ -454,14 +466,12 @@ function InboxNoEscopo({
   const setFilterValue = useCallback(
     (next: InboxFiltersValue) => {
       if (next.tab !== tab) {
-        const params = new URLSearchParams(searchParams);
-        params.set("filter", next.tab);
-        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+        trocarAbaNaUrl(pathname, next.tab);
       }
       const { tab: _t, ...rest } = next;
       setAux(rest);
     },
-    [tab, searchParams, router, pathname],
+    [tab, pathname],
   );
 
   // Desliga só os AUXILIARES e mantém a aba: a aba é onde a pessoa está, e
@@ -706,6 +716,7 @@ function InboxNoEscopo({
     setEncaminhando(null);
     setFichaAberta(false);
   }, [selectedId]);
+  const qc = useQueryClient();
   const recuperacao = useRecuperacaoDaConversa({
     id: selectedId, orgId, userId: user.id, lista: listaBruta.data, guardarAncora, fecharAcoes,
   });
@@ -945,6 +956,20 @@ function InboxNoEscopo({
   // `null`, e sem isso o botão de voltar não teria o que chamar.
   //
   const handleSelect = useCallback((id: string | null) => {
+    // Clicar de novo na conversa que está em ERRO vale o "Tentar novamente".
+    // Sem erro, nada casa com o filtro e nenhum pedido sai.
+    if (id && id === selectedId) {
+      void qc.refetchQueries(
+        {
+          predicate: ({ queryKey, state }) =>
+            state.status === "error" &&
+            (((queryKey[0] === "messages" || queryKey[0] === "conversation") && queryKey[1] === id) ||
+              (queryKey[0] === "inbox-revalidacao" && queryKey.includes(id))),
+        },
+        { cancelRefetch: false },
+      );
+      return;
+    }
     // A main barra a linha fora do que a recuperação liberou (linhaPermitida):
     // sem esse portão, clicar numa conversa de outra organização a abriria.
     if (id === selectedId || (id && !linhaPermitida(id))) return;
@@ -982,7 +1007,7 @@ function InboxNoEscopo({
       ultimoIdNaUrl.current = id;
       trocarSelecao(id);
     }
-  }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search]);
+  }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search, qc]);
   const handleVisibleChange = useCallback((ids: string[]) => setVisibleIds(ids), []);
   const marcarLeitura = useCallback(
     (id: string, naoLida: boolean) => {
