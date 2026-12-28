@@ -50,6 +50,10 @@ export interface FiltrosDaPassada {
   setores: readonly string[];
   /** `TETO_DAS_PASTAS` — o número que vira "99+" no badge. */
   teto: number;
+  /** Números que o atendente não vê (`bloqueadosDaTela`). Vazio = vê todos. */
+  bloqueados?: readonly string[];
+  /** Os números do setor escolhido na tela. `null` = todos; vazio = nenhum. */
+  canais?: readonly string[] | null;
 }
 
 /** Os mesmos seis números da resposta, mais o pessoal e o mapa por fila. */
@@ -106,6 +110,10 @@ export function parametrosDaPassada(filtros: FiltrosDaPassada): Record<string, u
     // campos calculados (migration 9765) a partir de p_usuario; sem listas de ids.
     p_setores: [...filtros.setores],
     p_teto: filtros.teto,
+    // Só viajam quando há recorte: sem eles a chamada continua servindo num
+    // banco ainda sem a 9047 (gerente e atendente sem setor).
+    ...(filtros.bloqueados?.length ? { p_bloqueados: [...filtros.bloqueados] } : {}),
+    ...(filtros.canais ? { p_canais: [...filtros.canais] } : {}),
   };
 }
 

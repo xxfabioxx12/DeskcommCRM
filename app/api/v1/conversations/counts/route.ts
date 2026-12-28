@@ -26,7 +26,7 @@ import {
 } from "@/lib/inbox/contagens-em-uma-passada";
 import { aplicarMarcadores, modoDeEtiqueta } from "@/lib/inbox/marcador-da-conversa";
 import { createClient } from "@/lib/supabase/server";
-import { filtroDoSetorPara, idsDoSetorEscolhido } from "@/lib/inbox/recorte-do-setor";
+import { idsDoSetorEscolhido, recorteDoSetorPara } from "@/lib/inbox/recorte-do-setor";
 
 export const dynamic = "force-dynamic";
 
@@ -210,7 +210,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   // e aba nunca divergirem.
   const idsDesativados = await idsDosCanaisDesativados(supabase, org);
   // Cópia NODZ: o badge conta o mesmo recorte de setor que a lista mostra.
-  const filtroDoSetor = await filtroDoSetorPara(org, user.id);
+  // Sem etiqueta quem conta é a função do banco: ela recebe os mesmos números
+  // bloqueados e os mesmos do setor escolhido (DC-20261228-01).
+  const { bloqueados, filtro: filtroDoSetor } = await recorteDoSetorPara(org, user.id);
   const canaisDoSetor = await idsDoSetorEscolhido(org, sp.get("setor"));
   const consultaCom = (
     /**
@@ -398,6 +400,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       soNaoLidas,
       usuario: user.id,
       participadas: idsParticipadas,
+      bloqueados,
+      canais: canaisDoSetor,
       comandos: comandosFila,
       desativados: idsDesativados,
       setores: idsDasFilas,

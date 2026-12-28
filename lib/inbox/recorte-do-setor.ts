@@ -333,6 +333,27 @@ export async function filtroDoSetorEstrito(organizationId: string, userId: strin
   return predicadoDoSetor(bloqueados, userId, await participacoesDe(admin, organizationId, userId));
 }
 
+/**
+ * O recorte numa carga só, para quem precisa do filtro E dos números bloqueados
+ * (as contagens: parte vai pelo `or=`, parte por parâmetro da função do banco).
+ * Falha vira "sem recorte", como `filtroDoSetorPara`.
+ */
+export async function recorteDoSetorPara(
+  organizationId: string,
+  userId: string,
+): Promise<{ bloqueados: string[]; filtro: string | null }> {
+  try {
+    const admin = createAdminClient();
+    const bloqueados = await bloqueadosDaSessao(admin, organizationId, userId);
+    if (bloqueados.length === 0) return { bloqueados, filtro: null };
+    const participando = await participacoesDe(admin, organizationId, userId);
+    return { bloqueados, filtro: predicadoDoSetor(bloqueados, userId, participando) };
+  } catch (erro) {
+    logarFalha(organizationId, erro);
+    return { bloqueados: [], filtro: null };
+  }
+}
+
 export async function filtroDoSetorPara(organizationId: string, userId: string): Promise<string | null> {
   try {
     return await filtroDoSetorEstrito(organizationId, userId);
