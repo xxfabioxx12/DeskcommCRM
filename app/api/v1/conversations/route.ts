@@ -130,6 +130,7 @@ async function responderLista(
     // Agora `tests/unit/rota-le-todo-filtro-do-schema.test.ts` reprova o próximo
     // esquecimento, em vez de este comentário pedir atenção.
     comando: url.searchParams.get("comando") ?? undefined,
+    so_quem_escreveu: url.searchParams.get("so_quem_escreveu") === "true" ? true : undefined,
     // O `tag` era o único param que o schema aceitava, o hook serializava e o
     // handler implementava — e que esta linha não lia. A cadeia rompia AQUI, no
     // meio: `InboxFilters` mostra o select "Filtrar por tag" sempre que a org tem

@@ -7,8 +7,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listConversationsHandler } from "@/app/api/v1/conversations/_handler";
 import { GET as contagens } from "@/app/api/v1/conversations/counts/route";
+import { GET as lista } from "@/app/api/v1/conversations/route";
+import { lerPaginaDaLista } from "@/hooks/inbox/useConversationsRealtime";
+import { filtroDoInboxSimples } from "@/lib/inbox/inbox-simples";
+import { consultasDoPainel } from "@/lib/inbox/painel-de-atendimento";
 
 const consultas = vi.hoisted(() => [] as string[][]);
+const pedidas = vi.hoisted(() => [] as string[]);
+vi.mock("@/lib/api/client", async (original) => ({
+  ...(await original<object>()),
+  apiClient: { get: async (url: string) => (pedidas.push(url), { data: [] }) },
+}));
 const rpcs = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 const consulta = vi.hoisted(() => () => {
   const passos: string[] = [];
@@ -66,8 +75,9 @@ beforeEach(() => {
 
 describe("a Fila mostra só quem já escreveu", () => {
   it.each([
-    ["Fila", { comando: ["aguardando", "ninguem"] }],
-    ["Fila, recentes", { comando: ["aguardando", "ninguem", "automatico"], ordem_fila: "recentes" }],
+    ["Fila", { comando: ["aguardando", "ninguem"], so_quem_escreveu: true }],
+    ["Sem dono do Inbox simples", { comando: ["aguardando"], resposta: "todas", so_quem_escreveu: true }],
+    ["Fila, recentes", { comando: ["aguardando", "ninguem", "automatico"], ordem_fila: "recentes", so_quem_escreveu: true }],
   ])("%s: filtra", async (_nome, q) => {
     expect(await listar(q)).toContain(FILTRO);
   });
@@ -77,10 +87,34 @@ describe("a Fila mostra só quem já escreveu", () => {
     ["Automático", { comando: ["automatico"] }],
     ["Minhas", { assigned_to: "me" }],
     ["fechadas sem dono", { assigned_to: "unassigned", status: ["closed"] }],
-    ["busca dentro da Fila", { comando: ["aguardando", "ninguem"], search: "ana" }],
+    ["busca dentro da Fila", { comando: ["aguardando", "ninguem"], search: "ana", so_quem_escreveu: true }],
+    ["Painel e integrações (por comando, sem a marca)", { comando: ["aguardando", "ninguem"] }],
+    ["MCP sem dono", { assigned_to: "unassigned" }],
     ["conversas do contato", { contact_id: "c" }],
   ])("%s: não filtra", async (_nome, q) => {
     expect(await listar(q)).not.toContain(FILTRO);
+  });
+
+  it("o Inbox manda a marca na Fila e no Sem dono; o Automático não", async () => {
+    const url = async (f: object) => {
+      await lerPaginaDaLista(f as never, undefined, new AbortController().signal);
+      return new URL(pedidas.at(-1)!, "http://localhost").searchParams.get("so_quem_escreveu");
+    };
+    expect(await url({ comando: ["aguardando", "ninguem"] })).toBe("true");
+    expect(await url(filtroDoInboxSimples("unassigned", "ambos", "2026-12-28T00:00:00Z", true))).toBe("true");
+    expect(await url({ comando: ["automatico"] })).toBeNull();
+    expect(await url({ assigned_to: "me" })).toBeNull();
+  });
+
+  it("pela rota: a marca da URL liga o filtro, e o pedido do Painel fica como hoje", async () => {
+    const pedir = async (url: string) => {
+      consultas.length = 0;
+      expect((await lista(new NextRequest(`http://localhost${url}`))).status).toBe(200);
+      return consultas.flat();
+    };
+    const painel = consultasDoPainel({ numero: "", automaticoDaOrg: true, fuso: "America/Sao_Paulo" });
+    for (const url of Object.values(painel)) expect(await pedir(url)).not.toContain(FILTRO);
+    expect(await pedir(`${painel.fila}&so_quem_escreveu=true`)).toContain(FILTRO);
   });
 
   it("número sem etiqueta: a função recebe a marca, e o pré-filtro continua ligado", async () => {

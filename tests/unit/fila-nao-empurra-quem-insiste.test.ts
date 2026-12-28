@@ -323,7 +323,7 @@ describe("a aba Fila devolve o cliente que insiste na frente", () => {
     const r = await listConversationsHandler(
       client,
       ctx,
-      { limit: 50, comando: ["aguardando"] } as never,
+      { limit: 50, comando: ["aguardando"], so_quem_escreveu: true } as never,
     );
 
     expect(r.conversations.map((c) => c.id)).toEqual(["conv-b"]);
