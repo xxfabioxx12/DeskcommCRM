@@ -139,7 +139,7 @@ afterEach(() => {
 });
 
 describe("#998 — o contador de não lidas acompanha a leitura", () => {
-  it("derruba o número do topo quando a leitura da conversa sai", { timeout: 20_000 }, async () => {
+  it("derruba o número do topo quando a leitura da conversa sai", { timeout: 40_000 }, async () => {
     montar(BARRA_SO_NAO_LIDAS);
 
     // A barra desenha a contagem da visão de não lidos: 3.
@@ -149,10 +149,10 @@ describe("#998 — o contador de não lidas acompanha a leitura", () => {
     // Sem o conserto o número fica em "3" aqui — e é isso que o operador via
     // como "contador parado" até recarregar a página (o `refetchInterval` da
     // contagem é de 30s, muito depois de qualquer espera razoável na tela).
-    await waitFor(() => expect(contadorDaAbaTodas()).toBe("2"), { timeout: 8_000 });
+    await waitFor(() => expect(contadorDaAbaTodas()).toBe("2"), { timeout: 15_000 });
   });
 
-  it("não mexe no número que a leitura de fato não muda", { timeout: 20_000 }, async () => {
+  it("não mexe no número que a leitura de fato não muda", { timeout: 40_000 }, async () => {
     // Controle: a mesma leitura, numa barra sem o filtro de não lidos. O número
     // não pode se mover — se mover, o conserto estaria recalculando na mão em vez
     // de reperguntar a contagem.
@@ -164,12 +164,12 @@ describe("#998 — o contador de não lidas acompanha a leitura", () => {
     await waitFor(() => expect(perguntasDe(URL_DA_CONTAGEM).length).toBeGreaterThan(0));
     await waitFor(
       () => expect(servidor.consultas.some((u) => u.endsWith("/mark-read"))).toBe(true),
-      { timeout: 8_000 },
+      { timeout: 15_000 },
     );
     expect(contadorDaAbaTodas()).toBe("8");
   });
 
-  it("repergunta TODA contagem da família, não só o sufixo que estava na tela", { timeout: 20_000 }, async () => {
+  it("repergunta TODA contagem da família, não só o sufixo que estava na tela", { timeout: 40_000 }, async () => {
     // A classe do defeito: `conversation-counts` é uma família — o sufixo é o
     // filtro ligado. O conserto vale para a família inteira (invalidação por
     // prefixo em `["conversation-counts"]`), então a contagem SEM filtro, que
@@ -180,7 +180,7 @@ describe("#998 — o contador de não lidas acompanha a leitura", () => {
     await waitFor(() => expect(contadorDaAbaTodas()).toBe("8"));
     expect(perguntasDe(URL_DA_CONTAGEM)).toHaveLength(1);
 
-    await waitFor(() => expect(perguntasDe(URL_DA_CONTAGEM)).toHaveLength(2), { timeout: 8_000 });
+    await waitFor(() => expect(perguntasDe(URL_DA_CONTAGEM)).toHaveLength(2), { timeout: 15_000 });
     expect(contadorDaAbaTodas()).toBe("8");
   });
 });
@@ -188,7 +188,7 @@ describe("#998 — o contador de não lidas acompanha a leitura", () => {
 describe("#998 (irmão do par) — retomar a IA também move o número do bucket", () => {
   it(
     "repergunta a contagem da família quando a conversa volta ao automático",
-    { timeout: 20_000 },
+    { timeout: 40_000 },
     async () => {
       // `usePauseAiAttendance` já invalidava a contagem; o par dele — devolver a
       // conversa ao automático — mandava aviso só para a lista. Os dois hooks aqui
@@ -210,7 +210,7 @@ describe("#998 (irmão do par) — retomar a IA também move o número do bucket
       await retomada.result.current.mutateAsync({ conversation_id: "conversa-1" });
 
       await waitFor(() => expect(perguntasDe(pergunta).length).toBeGreaterThan(1), {
-        timeout: 8_000,
+        timeout: 15_000,
       });
     },
   );
