@@ -43,8 +43,11 @@ vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({
 }));
 vi.mock("@/hooks/inbox/useMarkAsRead", () => ({ useMarkAsRead: vi.fn() }));
 vi.mock("@/components/inbox/ConversationList", () => ({
-  ConversationList: ({ onSelect }: { onSelect: (id: string) => void }) => (
-    <button onClick={() => onSelect(id)}>Abrir Cliente da lista</button>
+  ConversationList: ({ onSelect, onMarcarLeitura }: { onSelect: (id: string) => void; onMarcarLeitura?: (id: string, naoLida: boolean) => void }) => (
+    <>
+      <button onClick={() => onSelect(id)}>Abrir Cliente da lista</button>
+      <button onClick={() => onMarcarLeitura?.(id, true)}>Marcar como não lida</button>
+    </>
   ),
 }));
 vi.mock("@/components/inbox/ConversationHeader", () => ({
@@ -110,15 +113,42 @@ describe("trocar de aba", () => {
     expect(filtros.at(-1)).toMatchObject({ status: "closed" });
   });
 
-  it("voltar do navegador depois de trocar de aba fecha a conversa e volta à lista", async () => {
-    render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
-    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
-    expect(await screen.findByRole("heading", { name: "Cliente da lista" })).toBeVisible();
+  // Antes esperava `?filter=all` (a aba antiga). Trocar de aba não é um passo
+  // do histórico: voltar fecha a conversa e a pessoa continua na aba escolhida.
+  it("voltar do navegador depois de trocar de aba fecha a conversa e fica na aba nova", async () => {
+    await abrirETrocarDeAba();
 
     window.history.back();
 
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Cliente da lista" })).toBeNull());
-    expect(window.location.search).toBe("?filter=all");
+    await conversaFechadaNaAbaNova();
+
+    window.history.forward();
+    expect(await screen.findByRole("heading", { name: "Cliente da lista" })).toBeVisible();
+    expect(window.location.search).toBe(`?filter=closed&id=${id}`);
+  });
+
+  it("marcar como não lida depois de trocar de aba não devolve à aba antiga", async () => {
+    await abrirETrocarDeAba();
+    fireEvent.click(screen.getByRole("button", { name: "Marcar como não lida" }));
+    await conversaFechadaNaAbaNova();
+  });
+
+  it("o voltar da tela (celular) depois de trocar de aba fica na aba nova", async () => {
+    await abrirETrocarDeAba();
+    fireEvent.click(screen.getByRole("button", { name: /Conversas/ }));
+    await conversaFechadaNaAbaNova();
   });
 });
+
+async function abrirETrocarDeAba() {
+  render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
+  fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+  expect(await screen.findByRole("heading", { name: "Cliente da lista" })).toBeVisible();
+}
+
+async function conversaFechadaNaAbaNova() {
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Cliente da lista" })).toBeNull());
+  await waitFor(() => expect(window.location.search).toBe("?filter=closed"));
+  expect(document.querySelector("output")).toHaveTextContent("closed");
+}

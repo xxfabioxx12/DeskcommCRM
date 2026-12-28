@@ -468,10 +468,13 @@ function InboxNoEscopo({
     // Uma troca de organização não leva o número anterior nem à consulta.
     ...(orgDosFiltros !== orgId ? { channel_session_id: undefined, onlyUnread: false } : {}),
   };
+  // A aba clicada nesta tela; `null` até a primeira troca (o endereço manda).
+  const abaEscolhida = useRef<string | null>(null);
   const setFilterValue = useCallback(
     (next: InboxFiltersValue) => {
       if (next.tab !== tab) {
         trocarAbaNaUrl(pathname, next.tab);
+        abaEscolhida.current = next.tab;
       }
       const { tab: _t, ...rest } = next;
       setAux(rest);
@@ -835,6 +838,19 @@ function InboxNoEscopo({
    * depender de o Next ter processado a volta. Vale para a frente também
    * (`popstate` cobre as duas direções): quem lê é sempre a URL de destino.
    */
+  // Trocar de aba não cria entrada no histórico, então andar nele não pode
+  // desfazer a troca: as entradas de baixo ainda guardam o `?filter=` antigo
+  // (fechar pelo "‹", marcar como não lida ou o voltar do navegador caem nelas).
+  useEffect(() => {
+    const manterAba = () => {
+      const aba = abaEscolhida.current;
+      const url = new URL(window.location.href);
+      if (!aba || url.pathname !== pathname || url.searchParams.get("filter") === aba) return;
+      trocarAbaNaUrl(pathname, aba);
+    };
+    window.addEventListener("popstate", manterAba);
+    return () => window.removeEventListener("popstate", manterAba);
+  }, [pathname]);
   const trocarSelecaoRef = useRef(trocarSelecao);
   useEffect(() => {
     trocarSelecaoRef.current = trocarSelecao;
