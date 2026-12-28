@@ -6,6 +6,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
+import pg from "pg";
 
 import { credenciaisSupabaseDeTeste } from "../../../scripts/lib/env-de-teste";
 import { esperarARevelacaoNasCargas, expect, type Browser, type Page } from "./test";
@@ -23,6 +24,17 @@ async function insere(tabela: string, valores: Record<string, unknown>): Promise
   const { data, error } = await db.from(tabela).insert(valores).select("*").single();
   if (error) throw new Error(`${tabela}: ${error.message}`);
   return data as Record<string, string>;
+}
+
+/** As regras de responsável não têm escrita pela API, nem com a chave de serviço. */
+async function porSql(sql: string, valores: unknown[]): Promise<void> {
+  const cliente = new pg.Client({ connectionString: credenciais.dbUrl });
+  await cliente.connect();
+  try {
+    await cliente.query(sql, valores);
+  } finally {
+    await cliente.end();
+  }
 }
 
 export async function criarMundo() {
@@ -64,9 +76,11 @@ export async function criarMundo() {
       webhook_secret_encrypted: "\\x00",
     });
     numeros[setor] = { id: linha.id!, sessao, token: linha.webhook_path_token! };
-    const politica = await insere("channel_routing_policies", { organization_id: org, channel_session_id: linha.id });
-    const resp = await db.from("channel_routing_responsibles").insert({ organization_id: org, policy_id: politica.id, user_id: usuarios[dono].id });
-    if (resp.error) throw new Error(resp.error.message);
+    await porSql(
+      `with p as (insert into public.channel_routing_policies (organization_id, channel_session_id) values ($1, $2) returning id)
+       insert into public.channel_routing_responsibles (organization_id, policy_id, user_id) select $1, p.id, $3 from p`,
+      [org, linha.id, usuarios[dono].id],
+    );
   }
 
   /** Entrega o mesmo evento que o WhatsApp entregaria. `idExterno` repetido = reentrega. */
