@@ -23,7 +23,12 @@ import {
   TETO_DE_CONVERSAS_NA_BUSCA_DE_MENSAGENS,
   buscarConversasPorTextoDeMensagem,
 } from "@/lib/inbox/busca-em-mensagens";
-import { ORDEM_DA_ESPERA, ehAFila, comPreFiltroDoComando } from "@/lib/inbox/comando-da-conversa";
+import {
+  CAMPO_CLIENTE_JA_ESCREVEU,
+  ORDEM_DA_ESPERA,
+  ehAFila,
+  comPreFiltroDoComando,
+} from "@/lib/inbox/comando-da-conversa";
 import { aplicarMarcadores } from "@/lib/inbox/marcador-da-conversa";
 import { exigirControleDaConversa } from "@/lib/inbox/controle-da-conversa";
 import { casaComResposta } from "@/lib/inbox/inbox-simples";
@@ -280,6 +285,8 @@ export async function listConversationsHandler(
     // avalia, que hoje são todas as da organização. Comando fora do conjunto
     // devolve a consulta intacta.
     query = comPreFiltroDoComando(query.in("comando_da_conversa", q.comando), q.comando);
+    // Só na aba Fila (`ehAFila`). Na busca a conversa continua achável.
+    if (isQueue && !q.search) query = query.eq(CAMPO_CLIENTE_JA_ESCREVEU, true);
   }
   // Depois do `status` de propósito: pedir um status terminal E `exclude_finished`
   // é contradição, e a resposta certa para uma contradição é lista vazia — não

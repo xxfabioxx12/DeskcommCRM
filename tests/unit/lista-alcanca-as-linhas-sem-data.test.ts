@@ -91,6 +91,8 @@ function conversas(coluna: string, cheias: number, vazias: number): Linha[] {
     [coluna]: i < cheias ? dia(1 + (Math.floor(i / 2) % 28)) : null,
     last_outbound_at: dia(1),
     last_inbound_at: null,
+    // Sem data de ordem e ainda na Fila: quem só reagiu.
+    cliente_ja_escreveu: true,
   }));
 }
 
