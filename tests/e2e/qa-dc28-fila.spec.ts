@@ -34,7 +34,8 @@ test("quem nunca escreveu sai da Fila, fica em Todas e volta quando escreve", as
   const apagadas = await db.from("messages").delete().eq("conversation_id", nunca.id);
   if (apagadas.error) throw new Error(apagadas.error.message);
 
-  const fila = "comando=aguardando,automatico,ninguem";
+  const doPainel = "comando=aguardando,automatico,ninguem";
+  const fila = `${doPainel}&so_quem_escreveu=true`;
   const conferir = async (page: Page, esperadas: string[], rotulo: string) => {
     for (const recorte of ["", "&setor=Comercial", "&tag=qa"]) {
       expect(await ids(page, `${fila}${recorte}`), `lista ${rotulo} ${recorte}`).toEqual([...esperadas].sort());
@@ -50,6 +51,8 @@ test("quem nunca escreveu sai da Fila, fica em Todas e volta quando escreve", as
     await conferir(page, [escreveu.id, soReagiu.id], papel);
     expect(await ids(page, "exclude_archived=true")).toEqual([escreveu.id, soReagiu.id, nunca.id].sort());
     expect(await ids(page, `${fila}&search=nunca`)).toContain(nunca.id);
+    // Painel e integrações não mandam a marca: continuam vendo as três.
+    expect(await ids(page, doPainel)).toEqual([escreveu.id, soReagiu.id, nunca.id].sort());
     await page.context().close();
   }
 
