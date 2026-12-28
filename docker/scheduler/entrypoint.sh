@@ -242,8 +242,15 @@ printf 'Authorization: Bearer %s\n' "$INTERNAL_SECRET" > "$AUTH_FILE"
 chmod 600 "$AUTH_FILE"
 
 : > "$DESTINO"
+# ── Espalhado no minuto (cópia NODZ) ────────────────────────────────────────
+# O crond dispara tudo no segundo 0: 14 chamadas ao app no mesmo instante, 30 a 41
+# nos múltiplos de 5. Cada linha espera o seu degrau (0 a 39 s) antes de chamar.
+# A frequência de cada rotina não muda; só a fase dentro do minuto.
+n=0
 echo "$CRONS" | while IFS='|' read -r quando timeout rota; do
   [ -n "$rota" ] || continue
+  atraso=$((n * 7 % 40))
+  n=$((n + 1))
   # `>/dev/null` só no STDOUT: o corpo da resposta é grande e não interessa aqui.
   # O STDERR era o que a redireção antiga (`>/dev/null 2>&1`) engolia junto — e
   # foi ali que a issue #1109 ficou seis versões invisível: o `sync-model-catalog`
@@ -256,8 +263,8 @@ echo "$CRONS" | while IFS='|' read -r quando timeout rota; do
   # uma linha a mais: o `||` só dispara em falha.
   # % é proibido aqui (crontab de vixie trata como início de stdin) e `$`/crase
   # seriam reavaliados pelo sh do crond — nenhum dos dois aparece na mensagem.
-  printf '%s curl -fsS -m%s -H '"'"'@%s'"'"' "%s/%s" >/dev/null || echo "deskcomm-cron: FALHOU %s — veja o erro do curl logo acima; se for 401 ou 403, o segredo que este scheduler manda não é o que o app enxerga: confira INTERNAL_SECRET/INTERNAL_CRON_SECRET no .env e rode docker compose up -d --force-recreate app scheduler" >&2\n' \
-    "$quando" "$timeout" "$AUTH_FILE" "$APP_ORIGIN" "$rota" "$rota" >> "$DESTINO"
+  printf '%s sleep %s; curl -fsS -m%s -H '"'"'@%s'"'"' "%s/%s" >/dev/null || echo "deskcomm-cron: FALHOU %s — veja o erro do curl logo acima; se for 401 ou 403, o segredo que este scheduler manda não é o que o app enxerga: confira INTERNAL_SECRET/INTERNAL_CRON_SECRET no .env e rode docker compose up -d --force-recreate app scheduler" >&2\n' \
+    "$quando" "$atraso" "$timeout" "$AUTH_FILE" "$APP_ORIGIN" "$rota" "$rota" >> "$DESTINO"
 done
 
 exec crond -f -l 2
