@@ -159,7 +159,6 @@ export function useTasks(filtros: FiltrosDeTarefa = {}, opcoes: OpcoesDeTarefas 
     carregando: query.isLoading,
     falhou: query.isError,
     erro: query.error,
-    recarregar: () => void query.refetch(),
     recarregar: invalidar,
     criarTarefa: (entrada: NovaTarefa) => criar.mutateAsync(entrada),
     editarTarefa: (id: string, entrada: EdicaoDaTarefa) => editar.mutateAsync({ id, entrada }),

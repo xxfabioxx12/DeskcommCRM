@@ -253,8 +253,7 @@ export function ParticipantesDaConversa({ conversationId, podeConvidar, atendent
    */
   const mostraPresenca = lista.length > 0;
   const mostraConvite = modo === "completo" && podeConvidar && !somenteLeitura;
-  // Uma instância só avisa (a do menu ⋯ é a do convite).
-  const falhou = modo !== "convite" && participantes.isError && !ehRecusaDeAcesso(participantes.error);
+  const falhou = participantes.isError && !ehRecusaDeAcesso(participantes.error);
   if (!mostraPresenca && !mostraConvite && !falhou) return null;
 
   async function removerColega(userId: string) {
