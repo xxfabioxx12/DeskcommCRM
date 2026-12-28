@@ -73,7 +73,8 @@ async function leJson<T>(res: Response, oQueFalhou: string): Promise<T> {
     // recusado, e engolir isso deixaria a tela dizendo "erro" sobre um título
     // vazio que o usuário consegue consertar sozinho.
     const corpo = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-    throw new Error(corpo?.error?.message ?? oQueFalhou);
+    // O status vai junto: a tela precisa separar recusa de acesso de falha.
+    throw Object.assign(new Error(corpo?.error?.message ?? oQueFalhou), { status: res.status });
   }
   const json = (await res.json()) as { data: T };
   return json.data;
@@ -157,6 +158,8 @@ export function useTasks(filtros: FiltrosDeTarefa = {}, opcoes: OpcoesDeTarefas 
     tarefas: query.data?.tasks ?? [],
     carregando: query.isLoading,
     falhou: query.isError,
+    erro: query.error,
+    recarregar: () => void query.refetch(),
     recarregar: invalidar,
     criarTarefa: (entrada: NovaTarefa) => criar.mutateAsync(entrada),
     editarTarefa: (id: string, entrada: EdicaoDaTarefa) => editar.mutateAsync({ id, entrada }),
