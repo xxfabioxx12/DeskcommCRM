@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { cronometrar } from "@/lib/api/tempo-por-etapa";
 import { idsDosCanaisDesativados } from "@/lib/channels/desativado";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
@@ -148,17 +149,18 @@ export function placarDasLinhas(resposta: {
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
+  const tempo = await cronometrar(req);
   const supabase = await createClient();
 
   const {
     data: { user },
     error: authErr,
-  } = await supabase.auth.getUser();
+  } = await tempo.medir("sessao", () => supabase.auth.getUser());
   if (authErr || !user) {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
 
-  const authUser = await loadAuthUser();
+  const authUser = await tempo.medir("sessao", () => loadAuthUser());
   const ativa = await orgAtivaDaApi(authUser, requestId);
   if (!ativa.ok) return ativa.response;
   const activeOrg = ativa.org;
@@ -210,8 +212,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   // e aba nunca divergirem.
   const idsDesativados = await idsDosCanaisDesativados(supabase, org);
   // Cópia NODZ: o badge conta o mesmo recorte de setor que a lista mostra.
-  const filtroDoSetor = await filtroDoSetorPara(org, user.id);
-  const canaisDoSetor = await idsDoSetorEscolhido(org, sp.get("setor"));
+  const filtroDoSetor = await tempo.medir("setor", () => filtroDoSetorPara(org, user.id));
+  const canaisDoSetor = await tempo.medir("setor", () => idsDoSetorEscolhido(org, sp.get("setor")));
   const consultaCom = (
     /**
      * O que o `select` pede. `{ count: "exact", head: true }` CONTA sem trazer
@@ -311,7 +313,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     if (fila.error) {
       return fail("internal_error", fila.error.message, 500, { requestId });
     }
-    return ok({ fila: fila.count ?? 0, unassigned: fila.count ?? 0 }, { requestId });
+    return tempo.anexar(ok({ fila: fila.count ?? 0, unassigned: fila.count ?? 0 }, { requestId }));
   }
 
   // O badge de "Minhas" precisa contar o MESMO que a aba lista (#2848): a aba
@@ -523,7 +525,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     porFila = Object.fromEntries(contagensPorFila) as Record<string, number>;
   }
 
-  return ok(
+  return tempo.anexar(ok(
     {
       fila: placar.fila,
       automatico: placar.automatico,
@@ -564,5 +566,5 @@ export async function GET(req: NextRequest): Promise<Response> {
       por_fila: porFila,
     },
     { requestId },
-  );
+  ));
 }

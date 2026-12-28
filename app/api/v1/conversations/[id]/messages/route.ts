@@ -8,6 +8,7 @@ import { type NextRequest } from "next/server";
 import { ApiError } from "@/lib/api/types";
 import type { Actor } from "@/lib/api/handlers/types";
 import { fail, ok } from "@/lib/api/wrappers";
+import { cronometrar, type Cronometro } from "@/lib/api/tempo-por-etapa";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { extractBearer } from "@/lib/mcp/auth";
 import { loadAuthUser } from "@/lib/auth/server";
@@ -32,6 +33,7 @@ interface RouteCtx {
 
 export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
+  const tempo = await cronometrar(req);
   const { id: conversationId } = await ctx.params;
 
   if (extractBearer(req.headers.get("authorization"))) {
@@ -53,6 +55,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       requestId,
       authz.actor,
       authz.idioma,
+      tempo,
     );
   }
 
@@ -61,7 +64,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const {
     data: { user },
     error: authErr,
-  } = await supabase.auth.getUser();
+  } = await tempo.medir("sessao", () => supabase.auth.getUser());
   if (identidadeIndisponivel(authErr)) {
     return fail("auth_unavailable", "Authentication is temporarily unavailable.", 503, { requestId });
   }
@@ -69,7 +72,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
 
-  const authUser = await loadAuthUser();
+  const authUser = await tempo.medir("sessao", () => loadAuthUser());
   if (!authUser) {
     return fail("auth_unavailable", "Authentication is temporarily unavailable.", 503, { requestId });
   }
@@ -84,14 +87,14 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (orgDivergente) return orgDivergente;
 
   // Cópia NODZ: conversa de outro setor responde como se não existisse.
-  const foraDoSetor = await exigirConversaDoSetor({
+  const foraDoSetor = await tempo.medir("setor", () => exigirConversaDoSetor({
     organizationId: activeOrg.orgId,
     userId: user.id,
     conversationId: conversationId,
     requestId,
     papel: activeOrg.role,
     idioma: authUser?.idioma,
-  });
+  }));
   if (foraDoSetor) return foraDoSetor;
 
   return responderMensagens(
@@ -102,6 +105,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     requestId,
     { type: "user", id: user.id },
     authUser.idioma,
+    tempo,
   );
 }
 
@@ -113,6 +117,7 @@ async function responderMensagens(
   requestId: string,
   actor: Actor,
   idioma: Idioma | undefined,
+  tempo: Cronometro,
 ): Promise<Response> {
   const t = (texto: string) => traduzir(texto, idioma ?? "pt-BR");
 
@@ -129,7 +134,7 @@ async function responderMensagens(
   }
 
   try {
-    const { messages, cursor, has_more } = await listMessagesHandler(
+    const { messages, cursor, has_more } = await tempo.medir("consulta", () => listMessagesHandler(
       supabase,
       {
         organization_id: organizationId,
@@ -140,7 +145,7 @@ async function responderMensagens(
       conversationId,
       qsParsed.data,
       { confirmarConversa: true },
-    );
+    ));
     // #4031 — O NOME DE QUEM DA EQUIPE ENVIOU, no payload.
     //
     // O balão não faz consulta e a página é paginada por cursor, então o nome
@@ -154,8 +159,8 @@ async function responderMensagens(
     // resolvido, e o que sai é apenas `full_name` (mesmo mínimo do export em
     // PDF e de `team/assignable`). E só para quem é membro da org ativa: o
     // helper confere `user_organizations` antes de ler o nome.
-    const mensagensComNome = await comNomeDeQuemEnviou(messages, organizationId);
-    return ok(mensagensComNome, { requestId, meta: { cursor, has_more } });
+    const mensagensComNome = await tempo.medir("nomes", () => comNomeDeQuemEnviou(messages, organizationId));
+    return tempo.anexar(ok(mensagensComNome, { requestId, meta: { cursor, has_more } }));
   } catch (err) {
     if (err instanceof ApiError) {
       return fail(err.code, err.message, err.status, { requestId });
