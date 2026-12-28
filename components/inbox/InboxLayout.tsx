@@ -1,4 +1,5 @@
 "use client";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgoraDaTela } from "@/hooks/system/useAgoraDaTela";
@@ -720,6 +721,7 @@ function InboxNoEscopo({
     setEncaminhando(null);
     setFichaAberta(false);
   }, [selectedId]);
+  const qc = useQueryClient();
   const recuperacao = useRecuperacaoDaConversa({
     id: selectedId, orgId, userId: user.id, lista: listaBruta.data, guardarAncora, fecharAcoes,
   });
@@ -959,6 +961,20 @@ function InboxNoEscopo({
   // `null`, e sem isso o botão de voltar não teria o que chamar.
   //
   const handleSelect = useCallback((id: string | null) => {
+    // Clicar de novo na conversa que está em ERRO vale o "Tentar novamente".
+    // Sem erro, nada casa com o filtro e nenhum pedido sai.
+    if (id && id === selectedId) {
+      void qc.refetchQueries(
+        {
+          predicate: ({ queryKey, state }) =>
+            state.status === "error" &&
+            (((queryKey[0] === "messages" || queryKey[0] === "conversation") && queryKey[1] === id) ||
+              (queryKey[0] === "inbox-revalidacao" && queryKey.includes(id))),
+        },
+        { cancelRefetch: false },
+      );
+      return;
+    }
     // A main barra a linha fora do que a recuperação liberou (linhaPermitida):
     // sem esse portão, clicar numa conversa de outra organização a abriria.
     if (id === selectedId || (id && !linhaPermitida(id))) return;
@@ -996,7 +1012,7 @@ function InboxNoEscopo({
       ultimoIdNaUrl.current = id;
       trocarSelecao(id);
     }
-  }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search]);
+  }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search, qc]);
   const handleVisibleChange = useCallback((ids: string[]) => setVisibleIds(ids), []);
   const marcarLeitura = useCallback(
     (id: string, naoLida: boolean) => {
