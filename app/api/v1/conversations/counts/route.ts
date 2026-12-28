@@ -214,8 +214,17 @@ export async function GET(req: NextRequest): Promise<Response> {
   // Cópia NODZ: o badge conta o mesmo recorte de setor que a lista mostra.
   // Sem etiqueta quem conta é a função do banco: ela recebe os mesmos números
   // bloqueados e os mesmos do setor escolhido (DC-20261228-01).
-  const { bloqueados, filtro: filtroDoSetor } = await recorteDoSetorPara(org, user.id);
-  const canaisDoSetor = await idsDoSetorEscolhido(org, sp.get("setor"));
+  // Falha ao ler o setor é erro: nunca o número sem recorte.
+  let recorte: Awaited<ReturnType<typeof recorteDoSetorPara>>;
+  let canaisDoSetor: string[] | null;
+  try {
+    recorte = await recorteDoSetorPara(org, user.id);
+    canaisDoSetor = await idsDoSetorEscolhido(org, sp.get("setor"), { estrito: true });
+  } catch (erro) {
+    registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, erro as Error);
+    return fail("internal_error", "Não foi possível conferir o setor.", 500, { requestId });
+  }
+  const { bloqueados, filtro: filtroDoSetor } = recorte;
   const consultaCom = (
     /**
      * O que o `select` pede. `{ count: "exact", head: true }` CONTA sem trazer

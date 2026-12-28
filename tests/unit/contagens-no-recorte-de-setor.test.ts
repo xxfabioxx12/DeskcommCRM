@@ -23,6 +23,7 @@ const estado = vi.hoisted(() => ({
   rpc: [] as Array<Record<string, unknown>>,
   filtros: [] as string[],
   erro: null as null | { message: string; code: string },
+  setorIlegivel: false,
 }));
 
 vi.mock("@/lib/supabase/server", () => {
@@ -61,6 +62,11 @@ vi.mock("@/lib/supabase/server", () => {
     }),
   };
 });
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => {
+    throw new Error("banco fora");
+  },
+}));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => ({ id: EU }) }));
 vi.mock("@/lib/auth/require-role", () => ({
   orgAtivaDaApi: async () => ({ ok: true, org: { orgId: ORG, role: "agent" } }),
@@ -69,12 +75,19 @@ vi.mock("@/lib/channels/desativado", () => ({ idsDosCanaisDesativados: async () 
 vi.mock("@/lib/ai/agents/org-tem-automatico", () => ({ orgTemAutomatico: async () => false }));
 vi.mock("@/lib/inbox/recorte-do-setor", async () => {
   const { predicadoDoSetor } = await vi.importActual<Recorte>("@/lib/inbox/recorte-do-setor");
+  const falhar = () => {
+    if (estado.setorIlegivel) throw new Error("leitura do setor falhou");
+  };
   return {
-    recorteDoSetorPara: async () => ({
-      bloqueados: estado.bloqueados,
-      filtro: predicadoDoSetor(estado.bloqueados, EU, estado.participadas),
-    }),
-    idsDoSetorEscolhido: async () => estado.doSetorEscolhido,
+    recorteDoSetorPara: async () => {
+      // Com `?setor=` a falha vem só da leitura do setor escolhido, logo abaixo.
+      if (!estado.doSetorEscolhido) falhar();
+      return { bloqueados: estado.bloqueados, filtro: predicadoDoSetor(estado.bloqueados, EU, estado.participadas) };
+    },
+    idsDoSetorEscolhido: async (_org: string, setor: string | null, opcoes?: { estrito?: boolean }) => {
+      if (setor && opcoes?.estrito) falhar();
+      return estado.doSetorEscolhido;
+    },
   };
 });
 
@@ -85,7 +98,7 @@ async function contar(busca = "") {
 const enviado = () => estado.rpc.at(-1)!;
 
 beforeEach(() => {
-  Object.assign(estado, { bloqueados: [], doSetorEscolhido: null, participadas: [], rpc: [], filtros: [], erro: null });
+  Object.assign(estado, { bloqueados: [], doSetorEscolhido: null, participadas: [], rpc: [], filtros: [], erro: null, setorIlegivel: false });
 });
 
 describe("contagens no recorte de setor", () => {
@@ -132,6 +145,18 @@ describe("contagens no recorte de setor", () => {
     vi.restoreAllMocks();
   });
 
+  it.each(["", "?setor=Comercial", "?somente=fila", "?tag=vip"])(
+    "leitura do setor falha (%s): erro, nunca o número sem recorte",
+    async (busca) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      estado.setorIlegivel = true;
+      const resposta = await GET(new NextRequest(`http://localhost/api/v1/conversations/counts${busca}`));
+      expect(resposta.status).toBe(500);
+      expect(estado.rpc).toHaveLength(0);
+      vi.restoreAllMocks();
+    },
+  );
+
   it.each(["?tag=vip", "?somente=fila"])("%s: toda consulta leva o recorte e o setor", async (busca) => {
     estado.bloqueados = [NUMERO_DE_FORA];
     estado.participadas = [CONVIDADA];
@@ -144,5 +169,18 @@ describe("contagens no recorte de setor", () => {
       expect(f).toContain(`id.in.(${CONVIDADA})`);
     }
     expect(estado.filtros).toContain(`channel_session_id ${MEU_NUMERO}`);
+  });
+});
+
+describe("as leituras das contagens não engolem a falha", () => {
+  it("recorte do atendente e setor escolhido lançam; a lista continua como antes", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const real = await vi.importActual<Recorte>("@/lib/inbox/recorte-do-setor");
+    // A leitura do papel falha (rpc) e a do setor escolhido também (cliente de serviço).
+    estado.erro = { message: "banco fora", code: "57014" };
+    await expect(real.recorteDoSetorPara(ORG, EU)).rejects.toThrow("banco fora");
+    await expect(real.idsDoSetorEscolhido(ORG, "Comercial", { estrito: true })).rejects.toThrow("banco fora");
+    await expect(real.idsDoSetorEscolhido(ORG, "Comercial")).resolves.toBeNull();
+    vi.restoreAllMocks();
   });
 });
