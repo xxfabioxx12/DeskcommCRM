@@ -92,6 +92,9 @@ def pedir(params):
             with urllib.request.urlopen(urllib.request.Request(u, headers={"Authorization": f"Bearer {JWT}"}), timeout=120) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
+            if e.code == 503 and tentativa < 59:
+                time.sleep(2)
+                continue
             raise SystemExit(e.read().decode()[:1500])
         except OSError:
             time.sleep(1)
