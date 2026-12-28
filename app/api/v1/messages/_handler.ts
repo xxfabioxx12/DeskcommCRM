@@ -455,7 +455,7 @@ async function conferirConversaDoHistorico(
     .eq("organization_id", ctx.organization_id)
     .limit(1);
   if (error) {
-    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+    throw Object.assign(new ApiError(500, "internal_error", undefined, ctx.requestId, error.message), { cause: error });
   }
   if (!conversas?.length) {
     if (confirmarConversa) throw conversaNaoEncontrada(ctx);
@@ -535,7 +535,7 @@ export async function listMessagesHandler(
 
   const { data, error } = await query;
   if (error) {
-    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+    throw Object.assign(new ApiError(500, "internal_error", undefined, ctx.requestId, error.message), { cause: error });
   }
 
   const rows = (data ?? []) as unknown as Message[];
