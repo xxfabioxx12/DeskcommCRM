@@ -2,6 +2,10 @@
 (atendente e admin), e ensaio da volta. Banco descartável, dados inventados."""
 import base64, hashlib, hmac, json, os, re, secrets, subprocess, time, urllib.parse, urllib.request
 
+import faulthandler
+faulthandler.dump_traceback_later(20 * 60, exit=True)  # se prender, mostra onde
+T0 = time.time()
+def etapa(x): print(f"[{time.time() - T0:7.1f}s] {x}", flush=True)
 ORG = "90490000-0000-4000-8000-000000000001"
 USU = "90490000-1111-4000-8000-000000000001"
 SEGREDO = secrets.token_hex(32)
@@ -77,6 +81,9 @@ create temp table nunca as select id, row_number() over (order by md5(id::text||
 delete from public.messages m using nunca n where m.conversation_id=n.id and m.direction='inbound' and n.r > 2;
 update public.conversations c set awaiting_since = null, last_inbound_at = null from nunca n where n.id=c.id;
 delete from public.messages m using nunca n where m.conversation_id=n.id and m.direction='outbound' and m.sent_at < now() - interval '6 hours 30 minutes';""")
+sql(f"""set auto_explain.log_min_duration = -1;
+update public.conversations set last_inbound_at = null, awaiting_since = null where id in (
+  select id from public.conversations where organization_id='{ORG}' and status='closed' order by id limit 25);""")
 # dono da função como em produção
 sql("""set auto_explain.log_min_duration = -1;
 create role supabase_admin superuser login;
@@ -147,6 +154,7 @@ def argumentos(quem, marca, dezesseis):
     return a
 
 def rodada(fase, novo_app):
+    etapa(fase)
     print(f"\n=== {fase} (app {'novo' if novo_app else 'velho'})")
     saida = {}
     extra = [("cliente_ja_escreveu", "eq.true")] if novo_app else []
@@ -192,6 +200,25 @@ V = "scripts/dc28/voltar-fila.sql"
 print("versão:", sql("set auto_explain.log_min_duration=-1;\nshow server_version;"))
 F0 = foto(); print("antes:", F0)
 antes = rodada("ANTES da 9053", False)
+I = "supabase/migrations/20261228185000_9065_indice_mensagens_recebidas.sql"
+IDX = "idx_messages_recebidas_por_conversa"
+def psql_solto(arq):  # sem -1: concurrently não roda em transação
+    r = run("docker", "exec", "-i", "pg", "psql", "-U", "supabase_admin", "-d", "postgres", "-qtA", "-v", "ON_ERROR_STOP=1", "-f", "-",
+            entrada="set auto_explain.log_min_duration = -1;\n" + open(arq).read())
+    if r.returncode: raise SystemExit(f"{arq}: {r.stderr[-800:]}")
+    return r.stdout.strip()
+def indice():
+    return sql(f"set auto_explain.log_min_duration=-1;\nselect coalesce(max(indisvalid::text||' '||pg_relation_filenode(indexrelid)),'sem índice') from pg_index where indexrelid=to_regclass('public.{IDX}');")
+etapa("índice concorrente")
+print("conferência do script de produção:", psql_solto("scripts/dc28/indice-prod.sql"))
+G = indice(); ok("índice válido", True, G.startswith("true"))
+aplicar(I); ok("migration 9065 depois: sem efeito (mesmo arquivo do índice)", G, indice())
+ok("script de produção de novo", G, (psql_solto("scripts/dc28/indice-prod.sql"), indice())[1])
+sql(f"set auto_explain.log_min_duration=-1;\nupdate pg_index set indisvalid=false where indexrelid='public.{IDX}'::regclass;")
+psql_solto("scripts/dc28/indice-prod.sql")
+ok("índice inválido é apagado e recriado", [True, False], [indice().startswith("true"), indice() == G])
+so_indice = rodada("SÓ O ÍNDICE (app velho)", False)
+ok("índice não muda número", antes, so_indice)
 aplicar(M); F1 = foto()
 janela = rodada("9053 aplicada, janela banco novo", False)
 ok("banco novo + app velho responde igual", antes, janela)
@@ -202,21 +229,33 @@ for q in ("admin", "atendente"):
         ok(f"{q} {16 if dz else 14}: resto das contagens igual", {k: v for k, v in antes[(q, dz)].items() if k not in ("fila", "por_fila")},
            {k: v for k, v in depois[(q, dz)].items() if k not in ("fila", "por_fila")})
 
-IDX = "dc28_messages_inbound_por_conversa"
-print("msgs por conversa sem entrada:", sql("set auto_explain.log_min_duration=-1;\nselect round(count(m.id)::numeric/count(distinct c.id),1) from public.conversations c join public.messages m on m.conversation_id=c.id where c.last_inbound_at is null and c.assigned_to_user_id is null and c.status='open';"))
-sql(f"set auto_explain.log_min_duration = -1;\ncreate index {IDX} on public.messages (conversation_id) where direction='inbound';\nanalyze public.messages;")
-indice = rodada("COM ÍNDICE parcial de mensagens recebidas (opção, fora do pacote)", True)
-ok("índice não muda nenhum número", depois, indice)
-print("tamanho do índice:", sql(f"set auto_explain.log_min_duration=-1;\nselect pg_size_pretty(pg_relation_size('{IDX}'));"))
-sql(f"set auto_explain.log_min_duration = -1;\ndrop index public.{IDX};")
+# opção do Chefe: sem_data só com quem pode estar na Fila
+texto = open(M).read()
+a = "     and c.last_inbound_at is null\n     and exists ("
+assert texto.count(a) == 2
+open("/tmp/variante.sql", "w").write(texto.replace(a, "     and c.last_inbound_at is null\n     and (not p_prefiltro or (c.assigned_to_user_id is null and not (c.status = any(p_encerrados))))\n     and exists ("))
+for volta in (1, 2):
+    for nome, arq in (("sem_data como está", M), ("sem_data restrita", "/tmp/variante.sql")):
+        aplicar(arq); etapa(f"{nome}, volta {volta}")
+        for quem in ("admin", "atendente"):
+            for dz in (False, True):
+                ms, d, _ = medir(quem, "rpc/fn_inbox_contagens", argumentos(quem, True, dz))
+                print(f"{quem:9} {nome:20} {'16' if dz else '14'} {ms:8.1f} ms")
+                ok(f"{nome} {quem} {dz}: idêntica", depois[(quem, dz)], d)
+aplicar(M)
 
 print("\n=== VOLTA")
 aplicar(V); ok("volta: funções iguais às de antes", F0, foto()); ok("volta: campo removido", "0", campo())
 aplicar(V); ok("volta duas vezes", F0, foto())
+psql_solto("scripts/dc28/voltar-indice.sql"); psql_solto("scripts/dc28/voltar-indice.sql"); ok("volta do índice (2x)", "sem índice", indice())
 ok("app velho depois da volta", antes, rodada("depois da volta", False))
 st, corpo, _ = chamar("admin", url(FILTRO + [("cliente_ja_escreveu", "eq.true"), ("select", "id")]))
 ok("app novo SEM o campo é recusado (voltar o app antes)", True, st >= 400); print("   ", st, corpo)
 aplicar(M); ok("aplicar de novo", F1, foto()); aplicar(M); ok("aplicar duas vezes", F1, foto())
 ok("anon sem execute no campo", "f", sql("set auto_explain.log_min_duration=-1;\nselect has_function_privilege('anon','public.cliente_ja_escreveu(public.conversations)','execute');"))
+etapa("conferindo o que ficou aberto")
+print("sessões ativas:", sql("set auto_explain.log_min_duration=-1;\nselect count(*) from pg_stat_activity where state<>'idle' and pid<>pg_backend_pid() and backend_type='client backend';"))
+print("travas esperando:", sql("set auto_explain.log_min_duration=-1;\nselect count(*) from pg_locks where not granted;"))
+etapa("fim do roteiro")
 print("=== FIM: diferentes =", falhou or 0)
 raise SystemExit(1 if falhou else 0)
