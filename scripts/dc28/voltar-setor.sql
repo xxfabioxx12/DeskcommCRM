@@ -1,4 +1,4 @@
--- DC-20261228-01 · VOLTAR a 9047 (setor) para a 9034. Não ensaiado. Voltar o app antes.
+-- DC-20261228-01 · VOLTAR a 9047 (setor) para a 9034. Ensaiado no CI. Voltar o app antes.
 -- psql -1 -v ON_ERROR_STOP=1 -f este_arquivo, como supabase_admin.
 drop function if exists public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer,uuid[],uuid[]);
 -- ---- contagens do Inbox por conjunto (migration 9034, fork) ----
@@ -187,4 +187,7 @@ cross join lateral (
 ) pf;
 $$;
 
+-- A função é recriada do zero (houve drop): sem isto ela nasce aberta a anon.
+revoke execute on function public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer) from public, anon;
+grant execute on function public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer) to authenticated, service_role;
 notify pgrst, 'reload schema';

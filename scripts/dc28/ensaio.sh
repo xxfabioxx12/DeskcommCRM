@@ -31,13 +31,17 @@ alter default privileges for role supabase_admin in schema public grant execute 
 do \$\$ declare r regprocedure; begin
   for r in select oid::regprocedure from pg_proc where proname = 'fn_inbox_contagens' loop
     execute format('alter function %s owner to supabase_admin', r);
+    execute format('revoke execute on function %s from postgres', r);
+    execute format('set local role supabase_admin');
+    execute format('grant execute on function %s to postgres', r);
+    execute format('reset role');
   end loop;
 end \$\$;
 SQL
 novo_banco() { D=template1 q -c 'drop database if exists ensaio with (force)' -c 'create database ensaio template molde'; export D=ensaio; }
 aplicar() { U=supabase_admin q -1 -f - < "$1" >/dev/null 2>/tmp/ap.err || { echo "ERRO ao aplicar $1: $(tail -2 /tmp/ap.err)"; return 1; }; }
 reaplicar_como_update() { docker exec -i pg psql -U postgres -d "$D" -q -f - < "$1" >/dev/null 2>/tmp/re.err; echo "  (reaplicado $1; linhas com ERROR: $(grep -c ERROR /tmp/re.err))"; grep ERROR /tmp/re.err | head -3; }
-foto() { q -c "select coalesce(string_agg(pronargs||' args dono='||pg_get_userbyid(proowner)||' md5='||md5(prosrc)||' acl='||proacl::text, ' ;; ' order by pronargs),'') from pg_proc where proname='fn_inbox_contagens'"; }
+foto() { q -c "select coalesce(string_agg(pronargs||' args dono='||pg_get_userbyid(proowner)||' md5='||md5(prosrc)||' acl='||(select string_agg(x::text, ',' order by x::text) from unnest(proacl) x), ' ;; ' order by pronargs),'') from pg_proc where proname='fn_inbox_contagens'"; }
 quantas() { q -c "select string_agg(pronargs::text, '+' order by pronargs) from pg_proc where proname='fn_inbox_contagens'"; }
 chamada_sql_antiga() { q -c "select public.fn_inbox_contagens(p_org => '$ORG', p_usuario => '$USU')->>'all'" 2>&1 | grep -oE "^[0-9]+$|is not unique|does not exist" | head -1; }
 
