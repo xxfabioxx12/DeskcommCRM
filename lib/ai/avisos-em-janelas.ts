@@ -34,7 +34,7 @@ export async function lerAvisosEmJanelas<T>(
   clientes: { sessao: SupabaseClient; admin: SupabaseClient },
   { orgId, userId, status, severity, kinds }: Recorte,
   { colunas, janelas, parar }: { colunas: string; janelas: number; parar?: number },
-): Promise<{ linhas: T[]; completo: boolean; erro: string | null }> {
+): Promise<{ linhas: T[]; completo: boolean; erro: string | null; codigo?: string }> {
   const linhas: T[] = [];
   let antesDe: string | null = null;
 
@@ -54,14 +54,14 @@ export async function lerAvisosEmJanelas<T>(
 
   for (let i = 0; i < janelas; i++) {
     const marco = await consulta(clientes.admin, "created_at").range(AVISOS_POR_JANELA - 1, AVISOS_POR_JANELA - 1);
-    if (marco.error) return { linhas, completo: false, erro: marco.error.message };
+    if (marco.error) return { linhas, completo: false, erro: marco.error.message, codigo: marco.error.code };
     const fim = (marco.data as unknown as { created_at: string }[])[0]?.created_at ?? null;
 
     let pagina = consulta(clientes.sessao, colunas);
     if (fim) pagina = pagina.gte("created_at", fim);
     if (parar !== undefined) pagina = pagina.limit(parar - linhas.length);
     const { data, error } = await pagina;
-    if (error) return { linhas, completo: false, erro: error.message };
+    if (error) return { linhas, completo: false, erro: error.message, codigo: error.code };
     linhas.push(...(data as unknown as T[]));
 
     if (!fim) return { linhas, completo: true, erro: null };

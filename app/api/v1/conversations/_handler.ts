@@ -542,7 +542,7 @@ export async function listConversationsHandler(
       },
     );
     if (erroDaBusca) {
-      throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroDaBusca.message);
+      throw Object.assign(new ApiError(500, "internal_error", undefined, ctx.requestId, erroDaBusca.message), { cause: erroDaBusca });
     }
     // Teto de BYTES: a lista de ids viaja na URL do PostgREST e uma busca por
     // "a" sem limite estoura a requisição (ver `idsQueCabemNaURL`).
@@ -666,7 +666,7 @@ export async function listConversationsHandler(
   for (let lote = 1; ; lote++) {
     const { data, error } = await query;
     if (error) {
-      throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+      throw Object.assign(new ApiError(500, "internal_error", undefined, ctx.requestId, error.message), { cause: error });
     }
     const lidas = (data ?? []) as unknown as Conversation[];
     if (!varreResposta) {
