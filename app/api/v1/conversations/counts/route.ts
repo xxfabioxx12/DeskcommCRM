@@ -17,6 +17,7 @@ import { idsDosCanaisDesativados } from "@/lib/channels/desativado";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { registrarErroDaRota } from "@/lib/log/erro-da-rota";
 import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 import { orgTemAutomatico } from "@/lib/ai/agents/org-tem-automatico";
 import { comandosDaFila, comPreFiltroDoComando } from "@/lib/inbox/comando-da-conversa";
@@ -148,6 +149,7 @@ export function placarDasLinhas(resposta: {
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
+  const inicio = Date.now();
   const supabase = await createClient();
 
   const {
@@ -309,6 +311,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (somenteFila) {
     const fila = await consultaDaFila();
     if (fila.error) {
+      registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, fila.error);
       return fail("internal_error", fila.error.message, 500, { requestId });
     }
     return ok({ fila: fila.count ?? 0, unassigned: fila.count ?? 0 }, { requestId });
@@ -404,6 +407,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       teto: TETO_DAS_PASTAS,
     });
     if ("erro" in leitura) {
+      registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, { message: leitura.erro, code: leitura.codigo });
       return fail("internal_error", leitura.erro, 500, { requestId });
     }
     placar = leitura.placar;
@@ -489,6 +493,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       archived.error ??
       pessoal.error;
     if (firstErr) {
+      registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, firstErr);
       return fail("internal_error", firstErr.message, 500, { requestId });
     }
 
