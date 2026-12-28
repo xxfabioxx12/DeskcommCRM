@@ -50,6 +50,7 @@ vi.mock("@/lib/channels/desativado", () => ({ idsDosCanaisDesativados: async () 
 vi.mock("@/lib/ai/agents/org-tem-automatico", () => ({ orgTemAutomatico: async () => false }));
 vi.mock("@/lib/inbox/recorte-do-setor", () => ({
   filtroDoSetorPara: async () => null,
+  recorteDoSetorPara: async () => ({ bloqueados: [], filtro: null }),
   idsDoSetorEscolhido: async () => null,
   avisosDoSetor: async () => null,
   exigirConversaDoSetor: async (o: { requestId: string; aoFalhar?: (e: unknown) => void }) => {
