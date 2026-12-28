@@ -632,8 +632,11 @@ export async function listConversationsHandler(
   const avancarPara = (c: CursorPayload) => {
     const op = asc ? "gt" : "lt";
     if (c.sort) {
+      // As linhas sem valor vêm depois de todas as preenchidas (nulls last), e
+      // comparação com nulo nunca passa: sem o último ramo elas não sairiam em
+      // página nenhuma (DC-20261228-01).
       query = query.or(
-        `${sortCol}.${op}.${c.sort},and(${sortCol}.eq.${c.sort},id.${op}.${c.id})`,
+        `${sortCol}.${op}.${c.sort},and(${sortCol}.eq.${c.sort},id.${op}.${c.id}),${sortCol}.is.null`,
       );
     } else {
       // Página já na região de sort NULL (nulls last): pagina só por id.
