@@ -355,6 +355,8 @@ export async function exigirConversaDoSetor(opts: {
   /** O papel que o `requireRole` acabou de ler, para não ler de novo. */
   papel?: string | null;
   idioma?: Idioma | null;
+  /** Recebe a falha antes do 503, para a rota gravar de onde veio. */
+  aoFalhar?: (erro: unknown) => void;
 }): Promise<Response | null> {
   const { organizationId, userId, conversationId, requestId, papel, idioma } = opts;
   const t = (texto: string) => traduzir(texto, idioma ?? "pt-BR");
@@ -370,7 +372,7 @@ export async function exigirConversaDoSetor(opts: {
       .eq("organization_id", organizationId)
       .eq("id", conversationId)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
     if (!data) return null;
     const conversa = data as { id: string; channel_session_id: string | null; assigned_to_user_id: string | null };
     if (!conversaBloqueada(bloqueados, userId, conversa)) return null;
@@ -380,6 +382,7 @@ export async function exigirConversaDoSetor(opts: {
     return null;
   } catch (erro) {
     logarFalha(organizationId, erro);
+    opts.aoFalhar?.(erro);
     return fail("internal_error", t("Não foi possível conferir o setor desta conversa."), 503, { requestId });
   }
 }
