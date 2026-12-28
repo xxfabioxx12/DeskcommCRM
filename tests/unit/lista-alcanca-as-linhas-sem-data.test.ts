@@ -46,7 +46,9 @@ function compara(tem: unknown, op: string, valor: unknown): boolean {
   throw new Error(`operador não modelado: ${op}`);
 }
 
-function banco(linhas: Linha[]) {
+function banco(linhas: Linha[], pedidosOr: string[] = []) {
+  // Cada `from()` é uma consulta nova, com os próprios filtros.
+  const nova = () => {
   const filtros: Teste[] = [];
   const ordens: Array<[string, boolean]> = [];
   let limite = 1000;
@@ -57,12 +59,14 @@ function banco(linhas: Linha[]) {
     eq: (c: string, v: unknown) => (c === "organization_id" || c === "contato_pessoal" || filtros.push((l) => compara(l[c], "eq", v)), consulta),
     gt: (c: string, v: unknown) => (filtros.push((l) => compara(l[c], "gt", v)), consulta),
     lt: (c: string, v: unknown) => (filtros.push((l) => compara(l[c], "lt", v)), consulta),
+    gte: (c: string, v: unknown) => (filtros.push((l) => compara(l[c], "eq", v) || compara(l[c], "gt", v)), consulta),
+    lte: (c: string, v: unknown) => (filtros.push((l) => compara(l[c], "eq", v) || compara(l[c], "lt", v)), consulta),
     is: (c: string) => (filtros.push((l) => compara(l[c], "is", null)), consulta),
     // Só o `not ... is null` importa aqui; o recorte de status não muda estas linhas.
     not: (c: string, op: string) => (op === "is" && filtros.push((l) => (l[c] ?? null) !== null), consulta),
     in: () => consulta,
     neq: () => consulta,
-    or: (e: string) => (filtros.push(ou(e)), consulta),
+    or: (e: string) => (pedidosOr.push(e), filtros.push(ou(e)), consulta),
     then: (ok: (v: unknown) => unknown) => {
       const data = linhas.filter((l) => filtros.every((f) => f(l)));
       data.sort((a, b) => {
@@ -79,7 +83,9 @@ function banco(linhas: Linha[]) {
       return Promise.resolve({ data: data.slice(0, limite), error: null }).then(ok);
     },
   };
-  return { from: () => ({ ...consulta }), rpc: async () => ({ data: [], error: null }) };
+  return consulta;
+  };
+  return { from: nova, rpc: async () => ({ data: [], error: null }) };
 }
 
 const dia = (n: number) => `2026-12-${String(n).padStart(2, "0")}T10:00:00+00:00`;
@@ -127,6 +133,18 @@ describe("a lista alcança as conversas sem data de ordem", () => {
       expect(vistos.length, `limite ${limit}`).toBe(11);
       expect(vistos.slice(-5).sort(), `limite ${limit}`).toEqual(linhas.slice(6).map((l) => l.id));
     }
+  });
+
+  it("o cursor com valor não pede as vazias no mesmo filtro (índice)", async () => {
+    const pedidos: string[] = [];
+    const linhas = conversas("awaiting_since", 6, 5);
+    await listConversationsHandler(
+      banco(linhas, pedidos) as never,
+      { organization_id: id(999), actor: { type: "user", id: id(998) }, requestId: "r" },
+      { limit: 2, comando: ["aguardando"], cursor: Buffer.from(JSON.stringify({ sort: dia(1), id: id(1) })).toString("base64url") } as never,
+    );
+    expect(pedidos.length).toBeGreaterThan(0);
+    expect(pedidos.join()).not.toContain("is.null");
   });
 
   it("varredura do Inbox simples (mais de um lote): passa das preenchidas para as vazias", async () => {
