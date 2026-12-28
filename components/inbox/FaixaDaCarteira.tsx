@@ -5,6 +5,8 @@ import { useCarteiraDoContato } from "@/hooks/contacts/useCarteiraDoContato";
 import { useT } from "@/hooks/i18n/useT";
 import { estadoDaCarteira, faixaDaCarteiraAparece } from "@/lib/carteira/tela";
 import { UsersThree } from "@/lib/ui/icons";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 interface Props {
   contactId: string;
@@ -44,12 +46,25 @@ export function FaixaDaCarteira({ contactId, quemAtendeId }: Props) {
     { dono_user_id: donoId, qualificado: carteira.data?.qualificado === true },
     quemAtendeId,
   );
+  if (carteira.isError && ehRecusaDeAcesso(carteira.error)) return null;
+  const aviso = carteira.isError ? (
+    <FalhaDoBloco
+      testid="falha-da-faixa-da-carteira"
+      className="w-full"
+      mensagem={t("Não foi possível conferir de quem é este cliente.")}
+      desatualizado={faixaDaCarteiraAparece(estado)}
+      onTentar={() => void carteira.refetch()}
+    />
+  ) : null;
+  if (aviso && !carteira.data) return aviso;
   if (!faixaDaCarteiraAparece(estado)) return null;
 
   const membro = (membros.data ?? []).find((m) => m.user_id === donoId) ?? null;
   const nomeDoDono = membro?.full_name ?? t("outro vendedor");
 
   return (
+    <>
+    {aviso}
     <div
       role="status"
       data-testid="faixa-da-carteira"
@@ -60,5 +75,6 @@ export function FaixaDaCarteira({ contactId, quemAtendeId }: Props) {
         {t("Este cliente pertence à carteira de {nome}.").replace("{nome}", nomeDoDono)}
       </span>
     </div>
+    </>
   );
 }
