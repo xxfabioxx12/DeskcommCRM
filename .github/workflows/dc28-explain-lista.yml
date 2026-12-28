@@ -1,0 +1,13 @@
+name: dc28-explain-lista
+on:
+  push:
+    branches: ["deskcom/DC-20261228-01-explain-lista"]
+permissions:
+  contents: read
+jobs:
+  explain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/dc28/explain-lista.py
