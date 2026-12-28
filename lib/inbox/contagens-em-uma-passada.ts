@@ -77,7 +77,7 @@ export interface ClienteDaPassada {
   rpc(
     nome: string,
     argumentos: Record<string, unknown>,
-  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  ): PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
 }
 
 /**
@@ -157,9 +157,9 @@ export function placarDaPassada(cru: unknown): PlacarDaPassada | null {
 export async function lerContagensEmUmaPassada(
   db: ClienteDaPassada,
   filtros: FiltrosDaPassada,
-): Promise<{ placar: PlacarDaPassada } | { erro: string }> {
+): Promise<{ placar: PlacarDaPassada } | { erro: string; codigo?: string }> {
   const resposta = await db.rpc(FUNCAO_DAS_CONTAGENS, parametrosDaPassada(filtros));
-  if (resposta.error) return { erro: resposta.error.message };
+  if (resposta.error) return { erro: resposta.error.message, codigo: resposta.error.code };
   const placar = placarDaPassada(resposta.data);
   if (!placar) return { erro: `${FUNCAO_DAS_CONTAGENS} respondeu fora do contrato` };
   return { placar };
