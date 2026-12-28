@@ -81,7 +81,7 @@ export interface ClienteDaPassada {
   rpc(
     nome: string,
     argumentos: Record<string, unknown>,
-  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  ): PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
 }
 
 /**
@@ -110,10 +110,11 @@ export function parametrosDaPassada(filtros: FiltrosDaPassada): Record<string, u
     // campos calculados (migration 9765) a partir de p_usuario; sem listas de ids.
     p_setores: [...filtros.setores],
     p_teto: filtros.teto,
-    // Só viajam quando há recorte: sem eles a chamada continua servindo num
-    // banco ainda sem a 9047 (gerente e atendente sem setor).
-    ...(filtros.bloqueados?.length ? { p_bloqueados: [...filtros.bloqueados] } : {}),
-    ...(filtros.canais ? { p_canais: [...filtros.canais] } : {}),
+    // Sem recorte nem setor escolhido: a função de sempre (9034). Com um dos dois:
+    // a da 9047, que exige os dois. Sem ela no banco a chamada erra, de propósito.
+    ...(filtros.bloqueados?.length || filtros.canais
+      ? { p_bloqueados: [...(filtros.bloqueados ?? [])], p_canais: filtros.canais ? [...filtros.canais] : null }
+      : {}),
   };
 }
 
@@ -165,9 +166,9 @@ export function placarDaPassada(cru: unknown): PlacarDaPassada | null {
 export async function lerContagensEmUmaPassada(
   db: ClienteDaPassada,
   filtros: FiltrosDaPassada,
-): Promise<{ placar: PlacarDaPassada } | { erro: string }> {
+): Promise<{ placar: PlacarDaPassada } | { erro: string; codigo?: string }> {
   const resposta = await db.rpc(FUNCAO_DAS_CONTAGENS, parametrosDaPassada(filtros));
-  if (resposta.error) return { erro: resposta.error.message };
+  if (resposta.error) return { erro: resposta.error.message, codigo: resposta.error.code };
   const placar = placarDaPassada(resposta.data);
   if (!placar) return { erro: `${FUNCAO_DAS_CONTAGENS} respondeu fora do contrato` };
   return { placar };

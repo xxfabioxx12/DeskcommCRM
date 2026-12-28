@@ -1,11 +1,13 @@
 -- ---- contagens do Inbox no recorte de setor (migration 9047, fork) ----
--- manifest: **Contagens no setor do atendente (fork).** fn_inbox_contagens aceita os números bloqueados e os do setor escolhido; chamada sem eles conta como antes.
--- Dois parâmetros opcionais no fim. A assinatura de 14 sai na mesma transação: com
--- as duas no ar, a chamada antiga ficaria ambígua. Quem chama com 14 cai nesta.
-drop function if exists public.fn_inbox_contagens(
-  uuid, uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[], uuid[], uuid[], integer);
+-- manifest: **Contagens no setor do atendente (fork).** fn_inbox_contagens ganha uma segunda assinatura, com os números bloqueados e os do setor escolhido; a de 14 parâmetros não muda.
+-- p_bloqueados e p_canais são OBRIGATÓRIOS: assim a chamada sem eles só serve na
+-- de 14, e uma imagem anterior que reaplique o baseline não deixa nada ambíguo.
+-- p_canais nulo = todos os números; lista vazia = nenhum.
+-- Mudou a fn_inbox_contagens de 14 (9034)? Mude esta junto: o teste compara as duas.
 create or replace function public.fn_inbox_contagens(
   p_org uuid,
+  p_bloqueados uuid[],
+  p_canais uuid[],
   p_canal uuid default null,
   p_setor uuid default null,
   p_atendente uuid default null,
@@ -18,9 +20,7 @@ create or replace function public.fn_inbox_contagens(
   p_terminais text[] default '{closed,archived}',
   p_desativados uuid[] default '{}',
   p_setores uuid[] default '{}',
-  p_teto integer default 100,
-  p_bloqueados uuid[] default '{}',
-  p_canais uuid[] default null
+  p_teto integer default 100
 ) returns jsonb
 language sql
 stable
@@ -143,8 +143,8 @@ cross join lateral (
 $$;
 
 revoke execute on function public.fn_inbox_contagens(
-  uuid, uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[], uuid[], uuid[], integer, uuid[], uuid[]) from public, anon;
+  uuid, uuid[], uuid[], uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[], uuid[], uuid[], integer) from public, anon;
 grant execute on function public.fn_inbox_contagens(
-  uuid, uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[], uuid[], uuid[], integer, uuid[], uuid[]) to authenticated, service_role;
+  uuid, uuid[], uuid[], uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[], uuid[], uuid[], integer) to authenticated, service_role;
 
 notify pgrst, 'reload schema';

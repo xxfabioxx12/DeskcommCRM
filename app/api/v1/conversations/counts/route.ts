@@ -16,6 +16,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { idsDosCanaisDesativados } from "@/lib/channels/desativado";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
+import { registrarErroDaRota } from "@/lib/log/erro-da-rota";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 import { orgTemAutomatico } from "@/lib/ai/agents/org-tem-automatico";
@@ -148,6 +149,7 @@ export function placarDasLinhas(resposta: {
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
+  const inicio = Date.now();
   const supabase = await createClient();
 
   const {
@@ -408,6 +410,10 @@ export async function GET(req: NextRequest): Promise<Response> {
       teto: TETO_DAS_PASTAS,
     });
     if ("erro" in leitura) {
+      registrarErroDaRota(
+        { metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio },
+        { message: leitura.erro, code: leitura.codigo },
+      );
       return fail("internal_error", leitura.erro, 500, { requestId });
     }
     placar = leitura.placar;

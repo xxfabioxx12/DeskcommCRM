@@ -22,6 +22,7 @@ const estado = vi.hoisted(() => ({
   participadas: [] as string[],
   rpc: [] as Array<Record<string, unknown>>,
   filtros: [] as string[],
+  erro: null as null | { message: string; code: string },
 }));
 
 vi.mock("@/lib/supabase/server", () => {
@@ -54,7 +55,7 @@ vi.mock("@/lib/supabase/server", () => {
         estado.rpc.push(argumentos);
         return {
           data: { fila: 0, automatico: 0, mine: 0, all: 0, closed: 0, archived: 0, pessoal: 0, por_fila: {} },
-          error: null,
+          error: estado.erro,
         };
       },
     }),
@@ -84,7 +85,7 @@ async function contar(busca = "") {
 const enviado = () => estado.rpc.at(-1)!;
 
 beforeEach(() => {
-  Object.assign(estado, { bloqueados: [], doSetorEscolhido: null, participadas: [], rpc: [], filtros: [] });
+  Object.assign(estado, { bloqueados: [], doSetorEscolhido: null, participadas: [], rpc: [], filtros: [], erro: null });
 });
 
 describe("contagens no recorte de setor", () => {
@@ -96,8 +97,8 @@ describe("contagens no recorte de setor", () => {
       p_bloqueados: [NUMERO_DE_FORA],
       p_participadas: [CONVIDADA],
       p_usuario: EU,
+      p_canais: null,
     });
-    expect(enviado()).not.toHaveProperty("p_canais");
   });
 
   it("gerente e atendente sem setor: chamada igual à de antes", async () => {
@@ -109,10 +110,26 @@ describe("contagens no recorte de setor", () => {
   it("setor escolhido na tela vai para a função; setor inexistente vai como lista vazia", async () => {
     estado.doSetorEscolhido = [MEU_NUMERO];
     await contar("?setor=Comercial");
-    expect(enviado()).toMatchObject({ p_canais: [MEU_NUMERO] });
+    // A função nova exige os dois: sem número bloqueado vai lista vazia.
+    expect(enviado()).toMatchObject({ p_bloqueados: [], p_canais: [MEU_NUMERO] });
     estado.doSetorEscolhido = [];
     await contar("?setor=Nenhum");
     expect(enviado()).toMatchObject({ p_canais: [] });
+  });
+
+  it("banco sem a função nova: erro registrado com rota e causa, nunca o número sem recorte", async () => {
+    const linhas: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((l: string) => void linhas.push(l));
+    estado.bloqueados = [NUMERO_DE_FORA];
+    estado.erro = { message: "Could not find the function: valor-digitado", code: "PGRST202" };
+    const resposta = await GET(new NextRequest("http://localhost/api/v1/conversations/counts"));
+    expect(resposta.status).toBe(500);
+    expect(estado.rpc).toHaveLength(1);
+    const registro = linhas.join("\n");
+    expect(registro).toContain("/api/v1/conversations/counts");
+    expect(registro).toContain("PGRST202");
+    expect(registro).not.toContain("valor-digitado");
+    vi.restoreAllMocks();
   });
 
   it.each(["?tag=vip", "?somente=fila"])("%s: toda consulta leva o recorte e o setor", async (busca) => {
