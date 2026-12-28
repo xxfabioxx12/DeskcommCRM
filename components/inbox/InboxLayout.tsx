@@ -376,6 +376,8 @@ interface InboxLayoutProps {
    * a cada 30 s. Ausente = uso isolado/teste, começa do relógio local.
    */
   agoraInicial?: string | null;
+  /** O fato "há automático?" lido no servidor, com a central de que ele é. */
+  automaticoInicial?: { orgId: string; ativo: boolean } | null;
 }
 
 export function InboxLayout(props: InboxLayoutProps = {}) {
@@ -394,6 +396,7 @@ function InboxNoEscopo({
   abasDaInbox,
   assinaHumanos = false,
   agoraInicial = null,
+  automaticoInicial = null,
 }: InboxLayoutProps = {}) {
   const t = useT();
   const { activeOrg, user } = useAuth();
@@ -584,7 +587,9 @@ function InboxNoEscopo({
    * e completa quando a resposta chega; a janela é de ~200ms e o rótulo nunca
    * discorda do filtro, porque os dois usam a mesma convenção.
    */
-  const { data: automaticoDaOrg, isLoading: automaticoCarregando } = useAutomaticoAtivo();
+  const { data: automaticoDaOrg, isLoading: automaticoCarregando } = useAutomaticoAtivo(
+    automaticoInicial && automaticoInicial.orgId === orgId ? automaticoInicial.ativo : undefined,
+  );
   // A ORDEM DA FILA, por aparelho. "Esperando há mais tempo" é o padrão — a
   // ordem de sempre, com a posição de cada um. "Mais recentes" é escolha da
   // pessoa (#5118): com esperas antigas acumuladas, a ordem por espera jogava o
