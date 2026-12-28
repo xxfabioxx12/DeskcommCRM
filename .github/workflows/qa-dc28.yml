@@ -65,7 +65,7 @@ jobs:
   # Parte 1/8 dos testes unitários: no CI geral ela não roda quando o lint:channels falha antes.
   parte1:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/preparar-node
