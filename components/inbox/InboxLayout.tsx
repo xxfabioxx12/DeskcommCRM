@@ -170,18 +170,13 @@ const MARCA_DO_INBOX = "inboxProfundidade";
 /**
  * A aba muda na tela na hora (DC-20261228-01). `router.replace` pedia a página ao
  * servidor e a aba só mudava quando ele respondia; a History API troca a URL e o
- * `useSearchParams` acompanha sem ida ao servidor. Só a marca do Inbox é levada:
- * o resto do `state` é do Next, que o recoloca sozinho.
+ * `useSearchParams` acompanha sem ida ao servidor. A entrada fica SEM a marca do
+ * Inbox, como em produção: fechar a conversa troca no lugar, sem voltar à aba antiga.
  */
 function trocarAbaNaUrl(pathname: string, aba: string): void {
   const params = new URLSearchParams(window.location.search);
   params.set("filter", aba);
-  const marca: unknown = (window.history.state as Record<string, unknown> | null)?.[MARCA_DO_INBOX];
-  window.history.replaceState(
-    typeof marca === "number" ? { [MARCA_DO_INBOX]: marca } : null,
-    "",
-    `${pathname}?${params.toString()}`,
-  );
+  window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
 }
 
 export function navegarNoInbox(
