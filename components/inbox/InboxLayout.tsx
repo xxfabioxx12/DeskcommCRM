@@ -1,8 +1,9 @@
 "use client";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgoraDaTela } from "@/hooks/system/useAgoraDaTela";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth, usePermission } from "@/hooks/auth/AuthProvider";
 import { useSectors } from "@/hooks/team/useSectors";
@@ -166,6 +167,23 @@ const MARCA_DO_INBOX = "inboxProfundidade";
  * `pushState` (`copyNextJsInternalHistoryState`), então a marca sobrevive.
  * Devolve `"pelo-historico"` quando quem troca a seleção é o `popstate`.
  */
+/**
+ * A aba muda na tela na hora (DC-20261228-01). `router.replace` pedia a página ao
+ * servidor e a aba só mudava quando ele respondia; a History API troca a URL e o
+ * `useSearchParams` acompanha sem ida ao servidor. Só a marca do Inbox é levada:
+ * o resto do `state` é do Next, que o recoloca sozinho.
+ */
+function trocarAbaNaUrl(pathname: string, aba: string): void {
+  const params = new URLSearchParams(window.location.search);
+  params.set("filter", aba);
+  const marca: unknown = (window.history.state as Record<string, unknown> | null)?.[MARCA_DO_INBOX];
+  window.history.replaceState(
+    typeof marca === "number" ? { [MARCA_DO_INBOX]: marca } : null,
+    "",
+    `${pathname}?${params.toString()}`,
+  );
+}
+
 export function navegarNoInbox(
   url: string,
   de: string | null,
@@ -392,7 +410,6 @@ function InboxNoEscopo({
   const supportReadonly = user.support?.access_mode === "support_readonly";
   const orgId = activeOrg?.orgId ?? null;
 
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const abaDaUrl = searchParams.get("filter");
@@ -451,17 +468,18 @@ function InboxNoEscopo({
     // Uma troca de organização não leva o número anterior nem à consulta.
     ...(orgDosFiltros !== orgId ? { channel_session_id: undefined, onlyUnread: false } : {}),
   };
+  // A aba clicada nesta tela; `null` até a primeira troca (o endereço manda).
+  const abaEscolhida = useRef<string | null>(null);
   const setFilterValue = useCallback(
     (next: InboxFiltersValue) => {
       if (next.tab !== tab) {
-        const params = new URLSearchParams(searchParams);
-        params.set("filter", next.tab);
-        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+        trocarAbaNaUrl(pathname, next.tab);
+        abaEscolhida.current = next.tab;
       }
       const { tab: _t, ...rest } = next;
       setAux(rest);
     },
-    [tab, searchParams, router, pathname],
+    [tab, pathname],
   );
 
   // Desliga só os AUXILIARES e mantém a aba: a aba é onde a pessoa está, e
@@ -706,6 +724,7 @@ function InboxNoEscopo({
     setEncaminhando(null);
     setFichaAberta(false);
   }, [selectedId]);
+  const qc = useQueryClient();
   const recuperacao = useRecuperacaoDaConversa({
     id: selectedId, orgId, userId: user.id, lista: listaBruta.data, guardarAncora, fecharAcoes,
   });
@@ -819,6 +838,19 @@ function InboxNoEscopo({
    * depender de o Next ter processado a volta. Vale para a frente também
    * (`popstate` cobre as duas direções): quem lê é sempre a URL de destino.
    */
+  // Trocar de aba não cria entrada no histórico, então andar nele não pode
+  // desfazer a troca: as entradas de baixo ainda guardam o `?filter=` antigo
+  // (fechar pelo "‹", marcar como não lida ou o voltar do navegador caem nelas).
+  useEffect(() => {
+    const manterAba = () => {
+      const aba = abaEscolhida.current;
+      const url = new URL(window.location.href);
+      if (!aba || url.pathname !== pathname || url.searchParams.get("filter") === aba) return;
+      trocarAbaNaUrl(pathname, aba);
+    };
+    window.addEventListener("popstate", manterAba);
+    return () => window.removeEventListener("popstate", manterAba);
+  }, [pathname]);
   const trocarSelecaoRef = useRef(trocarSelecao);
   useEffect(() => {
     trocarSelecaoRef.current = trocarSelecao;
@@ -945,6 +977,20 @@ function InboxNoEscopo({
   // `null`, e sem isso o botão de voltar não teria o que chamar.
   //
   const handleSelect = useCallback((id: string | null) => {
+    // Clicar de novo na conversa que está em ERRO vale o "Tentar novamente".
+    // Sem erro, nada casa com o filtro e nenhum pedido sai.
+    if (id && id === selectedId) {
+      void qc.refetchQueries(
+        {
+          predicate: ({ queryKey, state }) =>
+            state.status === "error" &&
+            (((queryKey[0] === "messages" || queryKey[0] === "conversation") && queryKey[1] === id) ||
+              (queryKey[0] === "inbox-revalidacao" && queryKey.includes(id))),
+        },
+        { cancelRefetch: false },
+      );
+      return;
+    }
     // A main barra a linha fora do que a recuperação liberou (linhaPermitida):
     // sem esse portão, clicar numa conversa de outra organização a abriria.
     if (id === selectedId || (id && !linhaPermitida(id))) return;
@@ -982,7 +1028,7 @@ function InboxNoEscopo({
       ultimoIdNaUrl.current = id;
       trocarSelecao(id);
     }
-  }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search]);
+  }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search, qc]);
   const handleVisibleChange = useCallback((ids: string[]) => setVisibleIds(ids), []);
   const marcarLeitura = useCallback(
     (id: string, naoLida: boolean) => {

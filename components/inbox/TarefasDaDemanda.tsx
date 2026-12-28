@@ -10,6 +10,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { useTasks } from "@/hooks/tasks/useTasks";
 import { resumoDasTarefas, type Tarefa } from "@/lib/tarefas/tipos";
 import { Plus } from "@/lib/ui/icons";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 interface Props {
   /** A demanda vigente do atendimento (#2818). Sem ela, a seção mostra as tarefas do contato (#4630). */
@@ -68,7 +70,7 @@ function SecaoDeTarefasDaDemanda({ demandaId, contactId, leadId, podeEditar }: P
   // A chave de remontagem do formulário — o motivo está no `TarefasClient`.
   const [aberturas, setAberturas] = useState(0);
 
-  const { tarefas, carregando, falhou, criarTarefa, editarTarefa, apagarTarefa, alternarConcluida } =
+  const { tarefas, carregando, falhou, erro, recarregar, criarTarefa, editarTarefa, apagarTarefa, alternarConcluida } =
     useTasks(
       demandaId
         ? { demanda_id: demandaId, aberto: true }
@@ -121,9 +123,18 @@ function SecaoDeTarefasDaDemanda({ demandaId, contactId, leadId, podeEditar }: P
         ) : null}
       </div>
 
-      {falhou ? (
+      {falhou && !ehRecusaDeAcesso(erro) && (
+        <FalhaDoBloco
+          testid="falha-das-tarefas"
+          className="mb-2"
+          mensagem={t("Não foi possível carregar as tarefas.")}
+          desatualizado={tarefas.length > 0}
+          onTentar={recarregar}
+        />
+      )}
+      {falhou && ehRecusaDeAcesso(erro) ? (
         <p className="text-xs text-destructive">{t("Não foi possível carregar as tarefas.")}</p>
-      ) : carregando ? (
+      ) : falhou && tarefas.length === 0 ? null : carregando ? (
         <p className="text-xs text-muted-foreground" aria-busy>
           {t("Carregando…")}
         </p>

@@ -55,7 +55,7 @@ describe("telas que leem uma consulta da casca › hidratam sem divergir", () =>
     const r = await hidratarComCacheCheio(
       () => <CaseList />,
       (cache) =>
-        cache.setQueryData(["ai-cases", "open"], {
+        cache.setQueryData(["ai-cases", "waiting", ""], {
           open_count: 1,
           cases: [
             {
