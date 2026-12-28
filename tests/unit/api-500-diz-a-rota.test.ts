@@ -18,6 +18,7 @@ const estado = vi.hoisted(() => ({
   semIdentidade: false,
   erroDoAuth: null as null | { name: string; message: string },
   setorFalha: false,
+  erroDoHandler: null as null | number,
 }));
 
 // Toda consulta e RPC falha como o banco falha: os handlers usados são os REAIS.
@@ -58,6 +59,29 @@ vi.mock("@/lib/inbox/recorte-do-setor", () => ({
   },
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
+// Os handlers são os reais; o caso de status os troca por um ApiError escolhido.
+vi.mock("@/app/api/v1/conversations/_handler", async (original) => {
+  const real = await original<typeof import("@/app/api/v1/conversations/_handler")>();
+  const { ApiError } = await vi.importActual<typeof import("@/lib/api/types")>("@/lib/api/types");
+  return {
+    ...real,
+    listConversationsHandler: (...args: Parameters<typeof real.listConversationsHandler>) => {
+      if (estado.erroDoHandler) throw new ApiError(estado.erroDoHandler, "internal_error", undefined, "r", DO_BANCO);
+      return real.listConversationsHandler(...args);
+    },
+  };
+});
+vi.mock("@/app/api/v1/messages/_handler", async (original) => {
+  const real = await original<typeof import("@/app/api/v1/messages/_handler")>();
+  const { ApiError } = await vi.importActual<typeof import("@/lib/api/types")>("@/lib/api/types");
+  return {
+    ...real,
+    listMessagesHandler: (...args: Parameters<typeof real.listMessagesHandler>) => {
+      if (estado.erroDoHandler) throw new ApiError(estado.erroDoHandler, "internal_error", undefined, "r", DO_BANCO);
+      return real.listMessagesHandler(...args);
+    },
+  };
+});
 vi.mock("@/lib/ai/avisos-em-janelas", () => ({
   lerAvisosEmJanelas: async () => ({ linhas: [], completo: false, erro: DO_BANCO, codigo: "57014" }),
 }));
@@ -65,7 +89,7 @@ vi.mock("@/lib/ai/avisos-em-janelas", () => ({
 const linhas: string[] = [];
 beforeEach(() => {
   linhas.length = 0;
-  Object.assign(estado, { semIdentidade: false, erroDoAuth: null, setorFalha: false });
+  Object.assign(estado, { semIdentidade: false, erroDoAuth: null, setorFalha: false, erroDoHandler: null });
   vi.spyOn(console, "error").mockImplementation((l: string) => void linhas.push(l));
 });
 afterEach(() => vi.restoreAllMocks());
@@ -132,5 +156,18 @@ describe("o 503 de mensagens e claim também", () => {
       requestId: resposta.headers.get("X-Request-Id"),
     });
     expect(linhas).toHaveLength(1);
+  });
+});
+
+describe("o status do log é o da resposta", () => {
+  it.each([
+    ["lista", () => lista(pedido("/api/v1/conversations"))],
+    ["mensagens", () => mensagens(pedido(`/api/v1/conversations/${ID}/messages`), ctx)],
+  ])("%s: 503 do handler sai como 503", async (_nome, chamar) => {
+    estado.erroDoHandler = 503;
+    const resposta = await chamar();
+    expect(resposta.status).toBe(503);
+    expect(linhas).toHaveLength(1);
+    expect(JSON.parse(linhas[0]!)).toMatchObject({ status: 503 });
   });
 });

@@ -206,7 +206,7 @@ async function responderLista(
     });
   } catch (err) {
     if (err instanceof ApiError) {
-      if (err.status >= 500) registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations", requestId, inicio }, err);
+      if (err.status >= 500) registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations", requestId, inicio, status: err.status }, err);
       return fail(err.code, err.message, err.status, { requestId });
     }
     registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations", requestId, inicio }, err as Error);

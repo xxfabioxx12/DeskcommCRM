@@ -166,7 +166,7 @@ async function responderMensagens(
     return ok(mensagensComNome, { requestId, meta: { cursor, has_more } });
   } catch (err) {
     if (err instanceof ApiError) {
-      if (err.status >= 500) registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/[id]/messages", requestId, inicio }, err);
+      if (err.status >= 500) registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/[id]/messages", requestId, inicio, status: err.status }, err);
       return fail(err.code, err.message, err.status, { requestId });
     }
     registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/[id]/messages", requestId, inicio }, err as Error);
