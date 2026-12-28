@@ -69,6 +69,7 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 const JANELA_MS = 1500;
 const JANELA_DAS_CONTAGENS_MS = 10_000;
 const agendadas = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+const comCorte = new WeakSet<QueryClient>();
 const contagensAgendadas = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 
 /**
@@ -142,7 +143,15 @@ export function cortarParaPrimeiraPagina(qc: QueryClient): void {
   });
 }
 
-export function agendarRecargaDasConversas(qc: QueryClient): void {
+/**
+ * `manterPaginas`: quem só leu uma conversa não pode encolher a própria lista
+ * (DC-20261228-01). Se o tempo real pedir na mesma janela, o corte vale.
+ */
+export function agendarRecargaDasConversas(
+  qc: QueryClient,
+  { manterPaginas = false }: { manterPaginas?: boolean } = {},
+): void {
+  if (!manterPaginas) comCorte.add(qc);
   if (agendadas.has(qc)) return;
   agendadas.set(
     qc,
@@ -185,7 +194,7 @@ function descarregar(qc: QueryClient): void {
   agendadas.delete(qc);
   // O CORTE VEM ANTES: invalidar já dispara o refetch, e cortar depois seria
   // uma segunda busca — exatamente o que este arquivo existe para não fazer.
-  cortarParaPrimeiraPagina(qc);
+  if (comCorte.delete(qc)) cortarParaPrimeiraPagina(qc);
   void qc.invalidateQueries({ queryKey: ["conversations"] });
   void qc.invalidateQueries({ queryKey: ["conversation"] });
 }
