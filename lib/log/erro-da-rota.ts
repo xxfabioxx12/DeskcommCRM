@@ -8,6 +8,7 @@ import { logger } from "@/lib/logger";
  * o código do erro (SQLSTATE ou PostgREST).
  */
 const CAUSAS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/identidade indispon/i, "identidade_indisponivel"],
   [/statement timeout/i, "tempo_limite_da_consulta"],
   [/lock timeout/i, "tempo_limite_da_trava"],
   [/deadlock/i, "travamento_mutuo"],
@@ -24,6 +25,7 @@ export function registrarErroDaRota(
     rota: string;
     requestId: string;
     inicio: number;
+    status?: number;
   },
   erro: Erro,
 ): void {
@@ -40,7 +42,7 @@ export function registrarErroDaRota(
     requestId: pedido.requestId,
     metodo: pedido.metodo,
     rota: pedido.rota,
-    status: 500,
+    status: pedido.status ?? 500,
     duracao_ms: Date.now() - pedido.inicio,
     causa,
     ...(typeof codigo === "string" && /^[A-Z0-9]{5,8}$/.test(codigo) ? { codigo } : {}),

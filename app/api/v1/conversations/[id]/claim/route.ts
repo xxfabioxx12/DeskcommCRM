@@ -53,6 +53,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     requestId,
     papel: authz.org.role,
     idioma: authz.user.idioma,
+    aoFalhar: (erro) => registrarErroDaRota({ metodo: "POST", rota: "/api/v1/conversations/[id]/claim", requestId, inicio, status: 503 }, erro as Error),
   });
   if (foraDoSetor) return foraDoSetor;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);

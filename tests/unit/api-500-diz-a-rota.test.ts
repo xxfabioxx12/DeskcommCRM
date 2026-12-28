@@ -14,6 +14,12 @@ import { POST as assumir } from "@/app/api/v1/conversations/[id]/claim/route";
 const ORG = "11111111-1111-4111-8111-111111111111";
 const DO_BANCO = "canceling statement due to statement timeout: valor-digitado";
 
+const estado = vi.hoisted(() => ({
+  semIdentidade: false,
+  erroDoAuth: null as null | { name: string; message: string },
+  setorFalha: false,
+}));
+
 // Toda consulta e RPC falha como o banco falha: os handlers usados são os REAIS.
 vi.mock("@/lib/supabase/server", () => {
   const consulta: object = new Proxy(
@@ -27,14 +33,14 @@ vi.mock("@/lib/supabase/server", () => {
   );
   return {
     createClient: async () => ({
-      auth: { getUser: async () => ({ data: { user: { id: "u" } }, error: null }) },
+      auth: { getUser: async () => ({ data: { user: { id: "u" } }, error: estado.erroDoAuth }) },
       from: () => consulta,
       rpc: () => consulta,
     }),
   };
 });
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
-vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => ({ id: "u" }) }));
+vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => (estado.semIdentidade ? null : { id: "u" }) }));
 vi.mock("@/lib/auth/require-role", () => ({
   orgAtivaDaApi: async () => ({ ok: true, org: { orgId: ORG, role: "admin" } }),
   requireRole: async () => ({ ok: true, org: { orgId: ORG, role: "admin" }, user: { id: "u" } }),
@@ -45,7 +51,11 @@ vi.mock("@/lib/inbox/recorte-do-setor", () => ({
   filtroDoSetorPara: async () => null,
   idsDoSetorEscolhido: async () => null,
   avisosDoSetor: async () => null,
-  exigirConversaDoSetor: async () => null,
+  exigirConversaDoSetor: async (o: { requestId: string; aoFalhar?: (e: unknown) => void }) => {
+    if (!estado.setorFalha) return null;
+    o.aoFalhar?.(Object.assign(new Error(DO_BANCO), { code: "57014" }));
+    return new Response("{}", { status: 503, headers: { "X-Request-Id": o.requestId } });
+  },
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/ai/avisos-em-janelas", () => ({
@@ -55,6 +65,7 @@ vi.mock("@/lib/ai/avisos-em-janelas", () => ({
 const linhas: string[] = [];
 beforeEach(() => {
   linhas.length = 0;
+  Object.assign(estado, { semIdentidade: false, erroDoAuth: null, setorFalha: false });
   vi.spyOn(console, "error").mockImplementation((l: string) => void linhas.push(l));
 });
 afterEach(() => vi.restoreAllMocks());
@@ -90,5 +101,36 @@ describe("o 500 diz de onde veio", () => {
     });
     expect(linhas[0]).not.toContain("valor-digitado");
     expect(linhas[0]).not.toContain(ID);
+  });
+});
+
+describe("o 503 de mensagens e claim também", () => {
+  const ler = () => mensagens(pedido(`/api/v1/conversations/${ID}/messages`), ctx);
+  const pegar = () =>
+    assumir(pedido(`/api/v1/conversations/${ID}/claim`, { method: "POST", body: "{}" }), ctx);
+
+  it.each([
+    ["mensagens: Auth fora do ar", { erroDoAuth: { name: "AuthRetryableFetchError", message: "fetch failed" } },
+      ler, "/api/v1/conversations/[id]/messages", "falha_de_rede_ou_tempo"],
+    ["mensagens: identidade não lida", { semIdentidade: true },
+      ler, "/api/v1/conversations/[id]/messages", "identidade_indisponivel"],
+    ["mensagens: setor", { setorFalha: true },
+      ler, "/api/v1/conversations/[id]/messages", "tempo_limite_da_consulta"],
+    ["claim: setor", { setorFalha: true },
+      pegar, "/api/v1/conversations/[id]/claim", "tempo_limite_da_consulta"],
+  ])("%s", async (_nome, falha, chamar, rota, causa) => {
+    Object.assign(estado, falha);
+    const resposta = await chamar();
+    expect(resposta.status).toBe(503);
+    const daRota = linhas.map((l) => JSON.parse(l)).filter((l) => l.msg === "api: falha na rota");
+    expect(daRota).toHaveLength(1);
+    expect(daRota[0]).toMatchObject({
+      rota,
+      causa,
+      status: 503,
+      duracao_ms: expect.any(Number),
+      requestId: resposta.headers.get("X-Request-Id"),
+    });
+    expect(linhas).toHaveLength(1);
   });
 });

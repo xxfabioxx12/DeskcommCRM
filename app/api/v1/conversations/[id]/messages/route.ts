@@ -66,6 +66,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     error: authErr,
   } = await supabase.auth.getUser();
   if (identidadeIndisponivel(authErr)) {
+    registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/[id]/messages", requestId, inicio, status: 503 }, authErr?.name === "AuthRetryableFetchError" ? "fetch failed" : "identidade indisponivel");
     return fail("auth_unavailable", "Authentication is temporarily unavailable.", 503, { requestId });
   }
   if (authErr || !user) {
@@ -74,6 +75,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const authUser = await loadAuthUser();
   if (!authUser) {
+    registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/[id]/messages", requestId, inicio, status: 503 }, "identidade indisponivel");
     return fail("auth_unavailable", "Authentication is temporarily unavailable.", 503, { requestId });
   }
   const t = (texto: string) => traduzir(texto, authUser.idioma ?? "pt-BR");
@@ -94,6 +96,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     requestId,
     papel: activeOrg.role,
     idioma: authUser?.idioma,
+    aoFalhar: (erro) => registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/[id]/messages", requestId, inicio, status: 503 }, erro as Error),
   });
   if (foraDoSetor) return foraDoSetor;
 
