@@ -344,7 +344,7 @@ beforeAll(() => {
 describe("a passada única devolve os MESMOS números (#4325, causa 1)", () => {
   it("a função existe, é INVOKER e não abre para `anon`", () => {
     const assinatura =
-      "public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer,uuid[],uuid[])";
+      "public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer)";
     const linha = sql(`
       select prosecdef::text || '|' ||
              has_function_privilege('authenticated', '${assinatura}', 'execute')::text || '|' ||
