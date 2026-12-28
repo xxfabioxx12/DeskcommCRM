@@ -9,6 +9,7 @@ import { listConversationsHandler } from "@/app/api/v1/conversations/_handler";
 import { GET as contagens } from "@/app/api/v1/conversations/counts/route";
 
 const consultas = vi.hoisted(() => [] as string[][]);
+const rpcs = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 const consulta = vi.hoisted(() => () => {
   const passos: string[] = [];
   consultas.push(passos);
@@ -29,7 +30,13 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "u" } }, error: null }) },
     from: consulta,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (_nome: string, argumentos: Record<string, unknown>) => {
+      rpcs.push(argumentos);
+      return {
+        data: { fila: 0, automatico: 0, mine: 0, all: 0, closed: 0, archived: 0, pessoal: 0, por_fila: {} },
+        error: null,
+      };
+    },
   }),
 }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => ({ id: "u" }) }));
@@ -54,6 +61,7 @@ async function listar(q: Record<string, unknown>) {
 
 beforeEach(() => {
   consultas.length = 0;
+  rpcs.length = 0;
 });
 
 describe("a Fila mostra só quem já escreveu", () => {
@@ -73,6 +81,13 @@ describe("a Fila mostra só quem já escreveu", () => {
     ["conversas do contato", { contact_id: "c" }],
   ])("%s: não filtra", async (_nome, q) => {
     expect(await listar(q)).not.toContain(FILTRO);
+  });
+
+  it("número sem etiqueta: a função recebe a marca, e o pré-filtro continua ligado", async () => {
+    const r = await contagens(new NextRequest("http://localhost/api/v1/conversations/counts"));
+    expect(r.status).toBe(200);
+    expect(rpcs.at(-1)!.p_comandos).toContain("so_quem_escreveu");
+    expect(rpcs.at(-1)!.p_prefiltro).toBe(true);
   });
 
   it.each(["?somente=fila", "?tag=vip"])("número da Fila %s: toda consulta da Fila filtra", async (busca) => {
