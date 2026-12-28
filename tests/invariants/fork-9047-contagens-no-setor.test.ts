@@ -1,7 +1,7 @@
 /**
- * Fork 9047 — as contagens do Inbox no recorte de setor da lista. Sem os dois
- * parâmetros novos, o número é o da 9034; com eles, o que `predicadoDoSetor` e o
- * setor escolhido na tela deixariam a lista mostrar. Dados inventados.
+ * Fork 9047 — as contagens do Inbox no recorte de setor da lista. Convivem duas
+ * assinaturas: a de 14 (9034, intocada) e a de 16, com `p_bloqueados` e
+ * `p_canais` obrigatórios. Sem recorte as duas respondem igual. Dados inventados.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -34,19 +34,26 @@ const CONVERSAS: Array<[number, string, string, string, string | null]> = [
   [7, OUTRA, N_OUTRA, "open", null],
 ];
 
+/** Sem `recorte`, a de 14; com ele, a de 16, sempre com os dois parâmetros. */
 function contar(
   quem: string,
   usuario: string,
-  extra = "",
+  recorte?: { bloqueados?: string; canais?: string },
   participadas = "{}",
+  extra = "",
 ): Record<string, unknown> {
+  const dois = recorte
+    ? `, p_bloqueados => '${recorte.bloqueados ?? "{}"}', p_canais => ${
+        recorte.canais === undefined ? "null" : `'${recorte.canais}'`
+      }`
+    : "";
   return JSON.parse(
     lastLine(
       sql(`set role authenticated;
         select set_config('request.jwt.claims', '{"sub":"${quem}"}', false);
         select public.fn_inbox_contagens(p_org => '${ORG}', p_usuario => '${usuario}',
           p_participadas => '${participadas}', p_comandos => '{aguardando,ninguem}',
-          p_setores => '{${FILA}}'${extra});`),
+          p_setores => '{${FILA}}'${extra}${dois});`),
     ),
   ) as Record<string, unknown>;
 }
@@ -83,7 +90,8 @@ beforeAll(() => {
 });
 
 describe("fn_inbox_contagens no recorte de setor", () => {
-  const bloqueio = `, p_bloqueados => '{${N_SUPORTE}}'`;
+  const bloqueados = `{${N_SUPORTE}}`;
+  const bloqueio = { bloqueados };
 
   it("gerente vê tudo da central, e nada da outra", () => {
     expect(contar(GERENTE, GERENTE)).toMatchObject({
@@ -95,27 +103,69 @@ describe("fn_inbox_contagens no recorte de setor", () => {
   });
 
   it("atendente do setor: só o seu número, o que é dele e o convite", () => {
-    const r = contar(COMERCIAL, COMERCIAL, bloqueio, `{${CONVIDADA}}`);
     // 1, 2 e a convidada 6 na fila; a 4 é dele apesar do número; 3 e 5 somem.
-    expect(r).toMatchObject({ fila: 3, mine: 2, all: 4, closed: 0, por_fila: { [FILA]: 3 } });
+    expect(contar(COMERCIAL, COMERCIAL, bloqueio, `{${CONVIDADA}}`)).toMatchObject({
+      fila: 3,
+      mine: 2,
+      all: 4,
+      closed: 0,
+      por_fila: { [FILA]: 3 },
+    });
   });
 
   it("sem convite, a Fila é só a do setor", () => {
     expect(contar(COMERCIAL, COMERCIAL, bloqueio)).toMatchObject({ fila: 2, mine: 1, all: 3 });
   });
 
-  it("atendente sem setor (nada bloqueado) conta como antes", () => {
-    expect(contar(COMERCIAL, COMERCIAL, ", p_bloqueados => '{}'")).toEqual(
-      contar(COMERCIAL, COMERCIAL),
-    );
+  it("p_bloqueados vazio e p_canais nulo: JSON idêntico ao da de 14, filtro a filtro", () => {
+    const filtros = [
+      "",
+      `, p_canal => '${N_SUPORTE}'`,
+      `, p_setor => '${FILA}'`,
+      `, p_atendente => '${COMERCIAL}'`,
+      ", p_so_nao_lidas => true",
+      ", p_prefiltro => false",
+      `, p_desativados => '{${N_SUPORTE}}'`,
+      ", p_encerrados => '{open}'",
+      ", p_terminais => '{open}'",
+      ", p_teto => 1",
+    ];
+    for (const quem of [GERENTE, COMERCIAL, DE_FORA]) {
+      for (const filtro of filtros) {
+        for (const participadas of ["{}", `{${CONVIDADA}}`]) {
+          expect(contar(quem, quem, {}, participadas, filtro), `${quem} ${filtro}`).toEqual(
+            contar(quem, quem, undefined, participadas, filtro),
+          );
+        }
+      }
+    }
+  }, 120_000);
+
+  /** Se a 9034 mudar e esta não, o texto deixa de bater mesmo sem dado que mostre. */
+  it("o corpo da de 16 é o da de 14 mais os dois recortes", () => {
+    const corpo = (n: number) =>
+      sql(`select prosrc from pg_proc where proname = 'fn_inbox_contagens'
+             and pronamespace = 'public'::regnamespace and pronargs = ${n};`)
+        .split("\n")
+        .filter((l) => l.trim() !== "" && !l.trim().startsWith("--"));
+    const de14 = corpo(14);
+    const de16 = corpo(16);
+    const a_mais = de16.filter((l) => !de14.includes(l)).map((l) => l.trim());
+    expect(a_mais.join("\n")).toMatch(/p_bloqueados[\s\S]*p_canais/);
+    expect(
+      a_mais.every((l) =>
+        /p_bloqueados|p_canais|c\.id = any|assigned_to_user_id|channel_session_id/.test(l),
+      ),
+    ).toBe(true);
+    expect(de16.filter((l) => !a_mais.includes(l.trim()))).toEqual(de14);
   });
 
   it("setor escolhido na tela: corta todas as abas; lista vazia zera", () => {
-    expect(contar(GERENTE, GERENTE, `, p_canais => '{${N_SUPORTE}}'`)).toMatchObject({
+    expect(contar(GERENTE, GERENTE, { canais: `{${N_SUPORTE}}` })).toMatchObject({
       fila: 2,
       all: 4,
     });
-    expect(contar(GERENTE, GERENTE, ", p_canais => '{}'")).toMatchObject({
+    expect(contar(GERENTE, GERENTE, { canais: "{}" })).toMatchObject({
       fila: 0,
       all: 0,
       closed: 0,
@@ -123,26 +173,23 @@ describe("fn_inbox_contagens no recorte de setor", () => {
   });
 
   it("os dois juntos, e número da outra central não traz nada", () => {
-    expect(contar(COMERCIAL, COMERCIAL, `${bloqueio}, p_canais => '{${N_SUPORTE}}'`)).toMatchObject(
-      {
-        fila: 0,
-        mine: 1,
-        all: 1,
-      },
-    );
-    expect(contar(GERENTE, GERENTE, `, p_canais => '{${N_OUTRA}}'`)).toMatchObject({
+    expect(contar(COMERCIAL, COMERCIAL, { bloqueados, canais: `{${N_SUPORTE}}` })).toMatchObject({
       fila: 0,
-      all: 0,
+      mine: 1,
+      all: 1,
     });
+    expect(contar(GERENTE, GERENTE, { canais: `{${N_OUTRA}}` })).toMatchObject({ fila: 0, all: 0 });
   });
 
-  it("uma só assinatura, sem anon", () => {
-    expect(
-      lastLine(
-        sql(`select count(*) || '|' || bool_or(has_function_privilege('anon', oid, 'execute'))::text
-               from pg_proc where proname = 'fn_inbox_contagens' and pronamespace = 'public'::regnamespace;`),
-      ),
-    ).toBe("1|false");
+  it("duas assinaturas, nenhuma aberta a public ou anon", () => {
+    const linhas = sql(`select p.pronargs || '|' ||
+          has_function_privilege('anon', p.oid, 'execute')::text || '|' ||
+          exists(select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                  where a.grantee = 0)::text || '|' ||
+          has_function_privilege('authenticated', p.oid, 'execute')::text
+        from pg_proc p where p.proname = 'fn_inbox_contagens'
+         and p.pronamespace = 'public'::regnamespace order by 1;`).split("\n");
+    expect(linhas).toEqual(["14|false|false|true", "16|false|false|true"]);
   });
 
   it("tempo com 3.000 conversas, sem e com recorte (só registra)", () => {
@@ -171,7 +218,7 @@ describe("fn_inbox_contagens no recorte de setor", () => {
       )?.[0];
     for (let volta = 1; volta <= 3; volta++) {
       process.stdout.write(
-        `\n[fork9047] volta ${volta} 9034: ${medir("fn_inbox_contagens_9034", "")} | 9047 sem recorte: ${medir("fn_inbox_contagens", "")} | com recorte: ${medir("fn_inbox_contagens", bloqueio)}\n`,
+        `\n[fork9047] volta ${volta} 9034: ${medir("fn_inbox_contagens_9034", "")} | 9047 sem recorte: ${medir("fn_inbox_contagens", "")} | com recorte: ${medir("fn_inbox_contagens", `, p_bloqueados => '${bloqueados}', p_canais => null`)}\n`,
       );
     }
   }, 120_000);
