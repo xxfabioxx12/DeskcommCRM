@@ -322,6 +322,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (somenteFila) {
     const fila = await consultaDaFila();
     if (fila.error) {
+      registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, fila.error);
       return fail("internal_error", fila.error.message, 500, { requestId });
     }
     return ok({ fila: fila.count ?? 0, unassigned: fila.count ?? 0 }, { requestId });
@@ -508,6 +509,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       archived.error ??
       pessoal.error;
     if (firstErr) {
+      registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, firstErr);
       return fail("internal_error", firstErr.message, 500, { requestId });
     }
 
