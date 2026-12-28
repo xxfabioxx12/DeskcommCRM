@@ -285,9 +285,9 @@ export async function listConversationsHandler(
     // avalia, que hoje são todas as da organização. Comando fora do conjunto
     // devolve a consulta intacta.
     query = comPreFiltroDoComando(query.in("comando_da_conversa", q.comando), q.comando);
-    // Só na aba Fila (`ehAFila`). Na busca a conversa continua achável.
-    if (isQueue && !q.search) query = query.eq(CAMPO_CLIENTE_JA_ESCREVEU, true);
   }
+  // Só quando a aba Fila pede. Na busca a conversa continua achável.
+  if (q.so_quem_escreveu && !q.search) query = query.eq(CAMPO_CLIENTE_JA_ESCREVEU, true);
   // Depois do `status` de propósito: pedir um status terminal E `exclude_finished`
   // é contradição, e a resposta certa para uma contradição é lista vazia — não
   // um dos dois lados escolhido em silêncio.
