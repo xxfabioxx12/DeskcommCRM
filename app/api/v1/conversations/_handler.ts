@@ -636,15 +636,19 @@ export async function listConversationsHandler(
     }
   }
 
+  /** Há cursor com valor: a consulta não enxerga as linhas sem valor. */
+  let soPreenchidas = false;
   const avancarPara = (c: CursorPayload) => {
     const op = asc ? "gt" : "lt";
     if (c.sort) {
-      // As linhas sem valor vêm depois de todas as preenchidas (nulls last), e
-      // comparação com nulo nunca passa: sem o último ramo elas não sairiam em
-      // página nenhuma (DC-20261228-01).
+      // O `gte`/`lte` repete o que o `or` já diz, para o banco começar a ler no
+      // ponto do cursor. As linhas sem valor ficam de fora aqui e vêm num segundo
+      // pedido, quando as preenchidas acabam (DC-20261228-01).
+      query = asc ? query.gte(sortCol, c.sort) : query.lte(sortCol, c.sort);
       query = query.or(
-        `${sortCol}.${op}.${c.sort},and(${sortCol}.eq.${c.sort},id.${op}.${c.id}),${sortCol}.is.null`,
+        `${sortCol}.${op}.${c.sort},and(${sortCol}.eq.${c.sort},id.${op}.${c.id})`,
       );
+      soPreenchidas = true;
     } else {
       // Página já na região de sort NULL (nulls last): pagina só por id.
       query = query.is(sortCol, null);
@@ -701,9 +705,24 @@ export async function listConversationsHandler(
       if (trecho) linha.busca_em_mensagem = trecho;
     }
   }
+  // As preenchidas acabaram: completa a página com as linhas sem valor na coluna
+  // de ordem (nulls last), pelos mesmos filtros. Comparação com nulo nunca passa,
+  // então sem este pedido elas não sairiam em página nenhuma.
+  let resto: ListConversationsResult | null = null;
+  if (soPreenchidas && !parouEm && rows.length <= q.limit) {
+    const antesDaPrimeira = asc ? "00000000-0000-0000-0000-000000000000" : "ffffffff-ffff-ffff-ffff-ffffffffffff";
+    resto = await listConversationsHandler(supabase, ctx, {
+      ...q,
+      cursor: encodeCursor({ sort: null, id: antesDaPrimeira }),
+      limit: q.limit + 1 - rows.length,
+    });
+    rows = rows.concat(resto.conversations);
+  }
+
   const hasMore = rows.length > q.limit;
   const page = hasMore ? rows.slice(0, q.limit) : rows;
   const last = hasMore ? page[page.length - 1] : parouEm;
+  if (!hasMore && resto) return { conversations: page, cursor: resto.cursor, has_more: resto.has_more };
   const cursor = last ? encodeCursor(cursorDaLinha(last)) : null;
 
   return { conversations: page, cursor, has_more: hasMore || parouEm !== null };
