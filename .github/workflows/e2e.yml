@@ -1751,6 +1751,7 @@ jobs:
       # qa-dc28-*: rodam no .github/workflows/qa-dc28.yml (DC-20261228-01).
       FORA_DO_CI: >-
         qa-dc28-setores.spec.ts
+        qa-dc28-contagens-recorte.spec.ts
         qa-dc28-entrega.spec.ts
         qa-dc28-servidor-lento.spec.ts
         cadastro-sem-confirmacao-de-email.spec.ts
