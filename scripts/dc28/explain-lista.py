@@ -49,8 +49,8 @@ for n, portao, agente, _ in canais:
         seed.append(f"""insert into public.ai_agents (id, organization_id, name, system_prompt) values ('{a}','{ORG}','Inv {n}','x');
 insert into public.ai_agent_versions (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status) values ('{v}','{ORG}','{a}',1,'x','anthropic','m','{S(n)}','published');
 update public.ai_agents set published_version_id='{v}' where id='{a}';""")
-seed.append(f"""insert into public.contacts (id, organization_id, display_name, phone_number)
- select ('90490000-4444-4000-8000-'||lpad(i::text,12,'0'))::uuid, '{ORG}', 'Inv '||i, '+55119'||lpad(i::text,8,'0') from generate_series(1,105000) i;""")
+for ini in range(1, 105001, 2000):  # em lotes: o gatilho do telefone trava um por linha
+    seed.append(f"insert into public.contacts (id, organization_id, display_name, phone_number) select ('90490000-4444-4000-8000-'||lpad(i::text,12,'0'))::uuid, '{ORG}', 'Inv '||i, '+55119'||lpad(i::text,8,'0') from generate_series({ini},{ini+1999 if ini+1999 < 105000 else 105000}) i;")
 base = 0
 for n, _, _, fila in canais:
     if not fila: continue
