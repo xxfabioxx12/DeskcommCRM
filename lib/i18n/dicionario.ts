@@ -10943,6 +10943,7 @@ export const DICIONARIO: Traducoes = {
   Hoje: { es: "Hoy" },
   Ontem: { es: "Ayer" },
   "Erro ao carregar mensagens.": { es: "Error al cargar los mensajes." },
+  "As mensagens estão demorando para carregar.": { es: "Los mensajes están tardando en cargar." },
   "Nenhuma mensagem nesta conversa.": { es: "No hay mensajes en esta conversación." },
   "Carregar mais antigas": { es: "Cargar más antiguos" },
   Lida: { es: "Leído" },

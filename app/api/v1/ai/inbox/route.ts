@@ -19,6 +19,7 @@ import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL, resolverDestinosDosAvisos } 
 import { resolverNegocioDosAvisos } from "@/lib/ai/inbox-negocio";
 import { anexarLinkDePagamento } from "@/lib/cobranca/central";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { registrarErroDaRota } from "@/lib/log/erro-da-rota";
 import { avisosDoSetor, type AvisoComRef } from "@/lib/inbox/recorte-do-setor";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +50,7 @@ interface AvisoLido {
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
+  const inicio = Date.now();
   const authz = await requireRole(PAPEL_MINIMO_DA_CENTRAL, { requestId, resource: "agent_inbox_items" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
@@ -124,7 +126,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   ]);
   const daLista = historico ? [historico] : abertos;
   // Leitura que falhou não é zero aviso.
-  if ([...abertos, ...daLista].some((l) => l.erro)) {
+  const falha = [...abertos, ...daLista].find((l) => l.erro);
+  if (falha) {
+    registrarErroDaRota({ metodo: "GET", rota: "/api/v1/ai/inbox", requestId, inicio }, { message: falha.erro ?? undefined, code: falha.codigo });
     return fail("internal_error", t("Falha ao carregar os avisos."), 500, { requestId });
   }
   const data = daLista.flatMap((l) => l.linhas).slice(0, limit);
