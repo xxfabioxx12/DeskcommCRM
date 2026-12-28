@@ -1,0 +1,83 @@
+# DC-20261228-01: medição da lista do Inbox (ramo descartável).
+name: dc28-parada
+on:
+  push:
+    branches: ["deskcom/DC-20261228-01-medir3-*"]
+permissions:
+  contents: read
+jobs:
+  navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/preparar-node
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.117.0
+      - name: Subir Supabase local e aplicar o baseline
+        run: |
+          set -euo pipefail
+          mv supabase/migrations /tmp/migrations-off
+          mkdir -p supabase/migrations
+          supabase start -x studio,postgres-meta || (sleep 60; supabase stop --no-backup; supabase start -x studio,postgres-meta)
+          url=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          psql "$url" -v ON_ERROR_STOP=1 -q <<'SQL'
+          create schema if not exists extensions;
+          create extension if not exists "uuid-ossp" with schema extensions;
+          create extension if not exists pgcrypto with schema extensions;
+          create extension if not exists vector with schema public;
+          create extension if not exists citext with schema public;
+          create extension if not exists pg_trgm with schema public;
+          SQL
+          psql "$url" -v ON_ERROR_STOP=1 -q -f supabase/baseline.sql
+          psql "$url" -v ON_ERROR_STOP=1 -q -c "insert into private.app_secrets (name, value) values ('nuvemshop_oauth_key', '$(openssl rand -hex 32)') on conflict (name) do nothing;"
+          docker restart $(docker ps -q --filter name=supabase_realtime)
+          sleep 30
+      - name: Ambiente do teste
+        run: |
+          set -euo pipefail
+          supabase status -o env > /tmp/sb.env
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$(grep '^API_URL=' /tmp/sb.env | cut -d'"' -f2)"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$(grep '^ANON_KEY=' /tmp/sb.env | cut -d'"' -f2)"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$(grep '^SERVICE_ROLE_KEY=' /tmp/sb.env | cut -d'"' -f2)"
+          } >> "$GITHUB_ENV"
+      - run: pnpm e2e:env
+      - run: |
+          grep -vE '^[[:space:]]*(#|$)' .env.e2e >> "$GITHUB_ENV"
+          cp .env.e2e .env.local
+      - name: Construir as duas versões
+        run: |
+          set -euo pipefail
+          cp -a tests /tmp/tests-medir
+          for v in nova:HEAD pub:b2109d5d8; do
+            git checkout -q -f ${v#*:}
+            pnpm install --frozen-lockfile >/dev/null
+            rm -rf .next; pnpm e2e:build
+            mv .next /tmp/next-${v%:*}
+          done
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          SENTRY_DSN: "off"
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Medir alternando na mesma máquina
+        run: |
+          set -euo pipefail
+          for v in pub:b2109d5d8 nova:$GITHUB_SHA; do
+            git checkout -q -f ${v#*:}
+            rm -rf tests; cp -a /tmp/tests-medir tests
+            rm -rf .next; cp -a /tmp/next-${v%:*} .next
+            pnpm exec playwright test --workers=1 tests/e2e/qa-dc28-rede-parada --reporter=list | sed "s/^MEDIDA /MEDIDA ${v%:*} /" || true
+          done
+        env:
+          AUTH_RATE_LIMIT_LOGIN_IP: "1000"
+          SENTRY_DSN: "off"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: qa-dc28-falhas
+          path: test-results/
+          retention-days: 7
