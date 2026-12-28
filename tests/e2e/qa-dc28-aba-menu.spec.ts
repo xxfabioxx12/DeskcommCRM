@@ -23,8 +23,8 @@ for (const [nome, largura] of [["voltar do navegador", 1440], ["botão ‹ Conve
     const page = await mundo.entrar(browser, "comercial");
     await page.setViewportSize({ width: largura, height: 900 });
     await page.goto("/app/inbox");
-    await page.getByRole("tab", { name: /^Fechadas/ }).click();
-    await expect.poll(() => aba(page)).toBe("closed");
+    await page.getByRole("tab", { name: /^Minhas/ }).click();
+    await expect.poll(() => aba(page)).toBe("mine");
     await page.locator('nav a[href="/app/inbox"]').filter({ visible: true }).first().click();
     await expect.poll(() => aba(page)).toBeNull();
     await itemDaLista(page, conversa.id).click();
