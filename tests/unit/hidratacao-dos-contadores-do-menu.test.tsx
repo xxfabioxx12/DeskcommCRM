@@ -121,7 +121,7 @@ describe("shell › os contadores do menu hidratam sem divergir", () => {
     const r = await hidratarComCacheCheio(
       () => <ContadorDeCasos compacto={false} />,
       (cache) =>
-        cache.setQueryData(["ai-cases", "open"], {
+        cache.setQueryData(["ai-cases", "open", ""], {
           open_count: 2,
           cases: [{ status: "awaiting_human" }, { status: "awaiting_human" }],
         }),
