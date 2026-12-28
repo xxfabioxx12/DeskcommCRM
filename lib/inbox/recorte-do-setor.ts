@@ -325,8 +325,9 @@ export async function idsDoSetorEscolhido(
     if (error) throw new Error(error.message);
     return idsDoSetor((data ?? []) as SessaoDoSetor[], nome);
   } catch (erro) {
-    logarFalha(organizationId, erro);
+    // Estrito: quem chama registra a falha com a rota; aqui seria a segunda linha.
     if (opcoes.estrito) throw erro;
+    logarFalha(organizationId, erro);
     return null;
   }
 }
