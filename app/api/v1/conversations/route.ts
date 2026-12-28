@@ -10,6 +10,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import type { Actor } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
+import { cronometrar, type Cronometro } from "@/lib/api/tempo-por-etapa";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -27,6 +28,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
+  const tempo = await cronometrar(req);
 
   // Token de integração (Spec 33, R2): o handler abaixo já filtra
   // `organization_id` em toda consulta e é o mesmo que as tools MCP usam.
@@ -48,6 +50,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       authz.idioma,
       req,
       requestId,
+      tempo,
       authz,
     );
   }
@@ -57,12 +60,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   const {
     data: { user },
     error: authErr,
-  } = await supabase.auth.getUser();
+  } = await tempo.medir("sessao", () => supabase.auth.getUser());
   if (authErr || !user) {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
 
-  const authUser = await loadAuthUser();
+  const authUser = await tempo.medir("sessao", () => loadAuthUser());
   const t = (texto: string) => traduzir(texto, authUser?.idioma ?? "pt-BR");
   const ativa = await orgAtivaDaApi(authUser, requestId);
   if (!ativa.ok) return ativa.response;
@@ -78,6 +81,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     authUser?.idioma,
     req,
     requestId,
+    tempo,
   );
 }
 
@@ -88,6 +92,7 @@ async function responderLista(
   idioma: Idioma | undefined,
   req: NextRequest,
   requestId: string,
+  tempo: Cronometro,
   /** Só no caminho do token: diz se é módulo e se ele pode ver contato (Spec 33, F3). */
   quemChama?: { actor: { type: string }; contatoVisivel?: boolean },
 ): Promise<Response> {
@@ -175,30 +180,31 @@ async function responderLista(
   }
 
   try {
-    const { conversations, cursor, has_more } = await listConversationsHandler(
-      supabase,
-      {
-        organization_id: organizationId,
-        actor,
-        requestId,
-        idioma,
-        // Cópia NODZ: o recorte do setor do atendente vale só na sessão; o token
-        // é org-wide por desenho (Spec 33).
-        filtroDoSetor:
-          !quemChama && actor.type === "user" ? await filtroDoSetorPara(organizationId, actor.id) : null,
-        numerosDoSetorEscolhido: await idsDoSetorEscolhido(organizationId, qsParsed.data.setor),
-      },
-      qsParsed.data,
+    // Cópia NODZ: o recorte do setor do atendente vale só na sessão; o token
+    // é org-wide por desenho (Spec 33).
+    const recorte = await tempo.medir("setor", async () => ({
+      filtroDoSetor:
+        !quemChama && actor.type === "user" ? await filtroDoSetorPara(organizationId, actor.id) : null,
+      numerosDoSetorEscolhido: await idsDoSetorEscolhido(organizationId, qsParsed.data.setor),
+    }));
+    const { conversations, cursor, has_more } = await tempo.medir("consulta", () =>
+      listConversationsHandler(
+        supabase,
+        { organization_id: organizationId, actor, requestId, idioma, ...recorte },
+        qsParsed.data,
+      ),
     );
     // O nome de quem atende entra AQUI, na borda HTTP, e não no handler: o
     // handler é compartilhado com as tools MCP, que já resolvem o nome por conta
     // própria (`lib/mcp/tools/conversations.ts`) — enriquecer lá faria a mesma
     // leitura duas vezes por chamada do agente.
-    const comAtendente = await comNomeDoAtendente(organizationId, conversations);
-    return ok(quemChama ? redigirContatoParaModulo(quemChama, comAtendente) : comAtendente, {
-      requestId,
-      meta: { cursor, has_more },
-    });
+    const comAtendente = await tempo.medir("nomes", () => comNomeDoAtendente(organizationId, conversations));
+    return tempo.anexar(
+      ok(quemChama ? redigirContatoParaModulo(quemChama, comAtendente) : comAtendente, {
+        requestId,
+        meta: { cursor, has_more },
+      }),
+    );
   } catch (err) {
     if (err instanceof ApiError) {
       return fail(err.code, err.message, err.status, { requestId });

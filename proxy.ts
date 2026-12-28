@@ -1,3 +1,4 @@
+import { CABECALHO_DA_CHEGADA } from "@/lib/api/tempo-por-etapa";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookieSecure } from "@/lib/supabase/cookie-secure";
 import { NextResponse, type NextRequest } from "next/server";
@@ -39,6 +40,8 @@ export async function proxy(request: NextRequest) {
   const recebido = request.headers.get("x-request-id");
   const requestId = recebido && UUID.test(recebido) ? recebido : crypto.randomUUID();
   request.headers.set("x-request-id", requestId);
+  // Hora da chegada, para o `Server-Timing` das rotas (DC-20261228-01). Sempre gravada.
+  request.headers.set(CABECALHO_DA_CHEGADA, String(Date.now()));
   const response = NextResponse.next({ request: { headers: request.headers } });
 
   const { pathname, search } = request.nextUrl;
