@@ -1,0 +1,64 @@
+# DC-20261228-01: mede as etapas com 12 pedidos juntos, build de produção, dado inventado.
+name: qa-dc28-tempo
+on:
+  push:
+    branches: ["deskcom/DC-20261228-01-qa-tempo"]
+permissions:
+  contents: read
+jobs:
+  navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar-node
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.117.0
+      - name: Subir Supabase local e aplicar o baseline
+        run: |
+          set -euo pipefail
+          mv supabase/migrations /tmp/migrations-off
+          mkdir -p supabase/migrations
+          supabase start -x studio,postgres-meta || (sleep 60; supabase stop --no-backup; supabase start -x studio,postgres-meta)
+          url=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          psql "$url" -v ON_ERROR_STOP=1 -q <<'SQL'
+          create schema if not exists extensions;
+          create extension if not exists "uuid-ossp" with schema extensions;
+          create extension if not exists pgcrypto with schema extensions;
+          create extension if not exists vector with schema public;
+          create extension if not exists citext with schema public;
+          create extension if not exists pg_trgm with schema public;
+          SQL
+          psql "$url" -v ON_ERROR_STOP=1 -q -f supabase/baseline.sql
+          psql "$url" -v ON_ERROR_STOP=1 -q -c "insert into private.app_secrets (name, value) values ('nuvemshop_oauth_key', '$(openssl rand -hex 32)') on conflict (name) do nothing;"
+          docker restart $(docker ps -q --filter name=supabase_realtime)
+          sleep 30
+      - name: Ambiente do teste
+        run: |
+          set -euo pipefail
+          supabase status -o env > /tmp/sb.env
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$(grep '^API_URL=' /tmp/sb.env | cut -d'"' -f2)"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$(grep '^ANON_KEY=' /tmp/sb.env | cut -d'"' -f2)"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$(grep '^SERVICE_ROLE_KEY=' /tmp/sb.env | cut -d'"' -f2)"
+          } >> "$GITHUB_ENV"
+      - run: pnpm e2e:env
+      - run: |
+          grep -vE '^[[:space:]]*(#|$)' .env.e2e >> "$GITHUB_ENV"
+          cp .env.e2e .env.local
+      - run: pnpm e2e:build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          SENTRY_DSN: "off"
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test --workers=1 tests/e2e/qa-dc28-tempo --reporter=list
+        env:
+          AUTH_RATE_LIMIT_LOGIN_IP: "1000"
+          SENTRY_DSN: "off"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: qa-dc28-falhas
+          path: test-results/
+          retention-days: 7
