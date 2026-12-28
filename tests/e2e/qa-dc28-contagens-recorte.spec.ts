@@ -81,11 +81,14 @@ async function listas(page: Page, filtro: string) {
   };
 }
 
-/** [fila, minhas, todas] */
+/**
+ * [fila, minhas, todas]. Atendente não vê conversa que já é de outra pessoa (regra de
+ * acesso): por isso o Suporte e quem não tem setor contam uma a menos que o gerente.
+ */
 const ESPERADO: Record<string, Record<string, [number, number, number]>> = {
-  "": { gerente: [3, 0, 4], semsetor: [3, 0, 4], comercial: [2, 1, 3], suporte: [1, 0, 2] },
+  "": { gerente: [3, 0, 4], semsetor: [3, 0, 3], comercial: [2, 1, 3], suporte: [1, 0, 1] },
   "setor=Comercial": { gerente: [2, 0, 2], semsetor: [2, 0, 2], comercial: [2, 0, 2], suporte: [0, 0, 0] },
-  "setor=Suporte": { gerente: [1, 0, 2], semsetor: [1, 0, 2], comercial: [0, 1, 1], suporte: [1, 0, 2] },
+  "setor=Suporte": { gerente: [1, 0, 2], semsetor: [1, 0, 1], comercial: [0, 1, 1], suporte: [1, 0, 1] },
   "tag=qa": { gerente: [2, 0, 2], semsetor: [2, 0, 2], comercial: [1, 0, 1], suporte: [1, 0, 1] },
   "tag=qa&setor=Suporte": { gerente: [1, 0, 1], semsetor: [1, 0, 1], comercial: [0, 0, 0], suporte: [1, 0, 1] },
 };
