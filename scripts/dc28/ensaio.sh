@@ -41,7 +41,7 @@ SQL
 novo_banco() { D=template1 q -c 'drop database if exists ensaio with (force)' -c 'create database ensaio template molde'; export D=ensaio; }
 aplicar() { U=supabase_admin q -1 -f - < "$1" >/dev/null 2>/tmp/ap.err || { echo "ERRO ao aplicar $1: $(tail -2 /tmp/ap.err)"; return 1; }; }
 reaplicar_como_update() { docker exec -i pg psql -U postgres -d "$D" -q -f - < "$1" >/dev/null 2>/tmp/re.err; echo "  (reaplicado $1; linhas com ERROR: $(grep -c ERROR /tmp/re.err))"; grep ERROR /tmp/re.err | head -3; }
-foto() { q -c "select coalesce(string_agg(pronargs||' args dono='||pg_get_userbyid(proowner)||' md5='||md5(prosrc)||' acl='||(select string_agg(x::text, ',' order by x::text) from unnest(proacl) x), ' ;; ' order by pronargs),'') from pg_proc where proname='fn_inbox_contagens'"; }
+foto() { q -c "select coalesce(string_agg(pronargs||' args dono='||pg_get_userbyid(proowner)||' md5='||md5(prosrc)||' acl='||(select string_agg(x::text, ',' order by x::text) from unnest(proacl) x), ' ;; ' order by pronargs),'') from pg_proc where proname='fn_inbox_contagens' and (nullif('${1:-}','') is null or pronargs=${1:-0})"; }
 quantas() { q -c "select string_agg(pronargs::text, '+' order by pronargs) from pg_proc where proname='fn_inbox_contagens'"; }
 chamada_sql_antiga() { q -c "select public.fn_inbox_contagens(p_org => '$ORG', p_usuario => '$USU')->>'all'" 2>&1 | grep -oE "^[0-9]+$|is not unique|does not exist" | head -1; }
 
@@ -58,53 +58,40 @@ postgrest() {
 }
 ANTIGO='"p_org":"'$ORG'","p_canal":null,"p_setor":null,"p_atendente":null,"p_so_nao_lidas":false,"p_usuario":"'$USU'","p_participadas":[],"p_comandos":["aguardando","ninguem"],"p_prefiltro":true,"p_encerrados":["closed","archived","resolved"],"p_terminais":["closed","archived"],"p_desativados":[],"p_setores":[],"p_teto":100'
 BLOQ='"p_bloqueados":["90479047-2222-4000-8000-000000000001"]'
-CANAIS='"p_canais":[]'
 rpc() { local r; r=$(curl -s -w ' %{http_code}' -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d "{$1}" http://127.0.0.1:3000/rpc/fn_inbox_contagens); echo "${r##* } $(echo "$r" | grep -oE 'PGRST[0-9]+' | head -1)" | sed 's/ $//'; }
-tres_chamadas() { echo "antiga=[$(rpc "$ANTIGO")] nova_com_bloqueados=[$(rpc "$ANTIGO,$BLOQ")] nova_com_canais=[$(rpc "$ANTIGO,$CANAIS")]"; }
+# app velho e app novo sem recorte mandam as mesmas 14 chaves; com recorte, as 16.
+chamadas() { echo "sem_recorte=[$(rpc "$ANTIGO")] com_bloqueados=[$(rpc "$ANTIGO,$BLOQ,\"p_canais\":null")] com_setor_da_tela=[$(rpc "$ANTIGO,\"p_bloqueados\":[],\"p_canais\":[]")]"; }
+TUDO_200="sem_recorte=[200] com_bloqueados=[200] com_setor_da_tela=[200]"
 
 echo "=== 1. aplicar, voltar, aplicar de novo (supabase_admin, -1)"
 novo_banco
 aplicar $M9034; S0=$(foto); echo "com a 9034: $S0"
 aplicar $M9047; S1=$(foto); echo "com a 9047: $S1"
-aplicar scripts/dc28/voltar-setor.sql; S2=$(foto)
-ok "depois da volta: igual ao de antes (dono, md5, permissões)" "$S0" "$S2"
+ok "a de 14 não mudou" "$S0" "$(foto 14)"
+aplicar scripts/dc28/voltar-setor.sql; ok "depois da volta: igual ao de antes" "$S0" "$(foto)"
 aplicar $M9047; ok "aplicada de novo: igual à 1a vez" "$S1" "$(foto)"
-ok "uma única fn_inbox_contagens" "16" "$(quantas)"
-
-echo "=== 3. app novo com o banco SEM a 9047"
-novo_banco; aplicar $M9034; postgrest
-echo "PostgREST $(docker logs rest 2>&1 | grep -oiE 'PostgREST [0-9.]+' | head -1)"
-ok "sem 9047" "antiga=[200] nova_com_bloqueados=[404 PGRST202] nova_com_canais=[404 PGRST202]" "$(tres_chamadas)"
-aplicar $M9047; sleep 3
-ok "com 9047 (app velho e novo)" "antiga=[200] nova_com_bloqueados=[200] nova_com_canais=[200]" "$(tres_chamadas)"
-
-for BASE in /tmp/base_antiga.sql /tmp/base_com_9034.sql; do
-  echo "=== 2. 9047 no banco e imagem anterior reaplica $BASE"
-  novo_banco; aplicar $M9034; aplicar $M9047
-  reaplicar_como_update $BASE
-  ok "assinaturas" "14+16" "$(quantas)"
-  ok "chamada antiga em SQL" "is not unique" "$(chamada_sql_antiga)"
-  postgrest
-  echo "PostgREST: $(tres_chamadas)"
-  echo "-- conserto: tirar a de 16"
-  q -c "drop function public.fn_inbox_contagens(uuid,uuid,uuid,uuid,boolean,uuid,uuid[],text[],boolean,text[],text[],uuid[],uuid[],integer,uuid[],uuid[])" -c "notify pgrst, 'reload schema'"; sleep 3
-  ok "assinaturas depois do conserto" "14" "$(quantas)"
-  echo "PostgREST depois do conserto: $(tres_chamadas)"
-done
-
-echo "=== 2b. ordem segura: voltar a 9047 ANTES de reaplicar"
-novo_banco; aplicar $M9034; aplicar $M9047; aplicar scripts/dc28/voltar-setor.sql; reaplicar_como_update /tmp/base_antiga.sql
-ok "assinaturas" "14" "$(quantas)"
-postgrest; echo "PostgREST: $(tres_chamadas)"
-
-echo "=== 4. VARIANTE (não commitada no ramo): 14 e 16 convivem, parâmetros novos obrigatórios"
-novo_banco; aplicar $M9034; aplicar scripts/dc28/variante.sql
-AMBOS="$ANTIGO,$BLOQ,\"p_canais\":null"
-variante() { echo "antiga=[$(rpc "$ANTIGO")] nova_com_os_dois=[$(rpc "$AMBOS")]"; }
-postgrest
-ok "variante no ar" "antiga=[200] nova_com_os_dois=[200]" "$(variante)"
-reaplicar_como_update /tmp/base_antiga.sql; q -c "notify pgrst, 'reload schema'"; sleep 3
-ok "variante + imagem antiga reaplicando" "antiga=[200] nova_com_os_dois=[200]" "$(variante)"
+aplicar $M9047; ok "aplicada duas vezes seguidas" "$S1" "$(foto)"
 ok "assinaturas" "14+16" "$(quantas)"
 
+echo "=== 2. app novo com o banco SEM a 9047"
+novo_banco; aplicar $M9034; postgrest
+echo "PostgREST $(docker logs rest 2>&1 | grep -oiE 'PostgREST [0-9.]+' | head -1)"
+ok "sem 9047" "sem_recorte=[200] com_bloqueados=[404 PGRST202] com_setor_da_tela=[404 PGRST202]" "$(chamadas)"
+aplicar $M9047; sleep 3; ok "com 9047" "$TUDO_200" "$(chamadas)"
+
+for BASE in /tmp/base_antiga.sql /tmp/base_com_9034.sql; do
+  echo "=== 3. 9047 no banco e imagem anterior reaplica $BASE"
+  novo_banco; aplicar $M9034; aplicar $M9047
+  postgrest
+  reaplicar_como_update $BASE; q -c "notify pgrst, 'reload schema'"; sleep 3
+  ok "assinaturas" "14+16" "$(quantas)"
+  ok "chamada sem recorte em SQL (sem ambiguidade)" "0" "$(chamada_sql_antiga)"
+  ok "app velho e app novo pelo PostgREST" "$TUDO_200" "$(chamadas)"
+done
+
+echo "=== 3b. voltar a 9047 depois da imagem antiga reaplicar"
+aplicar scripts/dc28/voltar-setor.sql; sleep 3
+ok "assinaturas" "14" "$(quantas)"
+
 echo "=== FIM: diferentes do esperado=$FALHOU"
+[ "$FALHOU" = 0 ]
