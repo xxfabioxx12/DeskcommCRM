@@ -309,7 +309,12 @@ export function idsDoSetor(sessoes: readonly SessaoDoSetor[], setor: string): st
  * devolve lista vazia, e quem chama mostra zero conversas. Falha de leitura
  * devolve `null` (sem filtro) com erro no log.
  */
-export async function idsDoSetorEscolhido(organizationId: string, setor: string | null | undefined): Promise<string[] | null> {
+export async function idsDoSetorEscolhido(
+  organizationId: string,
+  setor: string | null | undefined,
+  /** `estrito`: falha de leitura lança, em vez de valer como "sem escolha". */
+  opcoes: { estrito?: boolean } = {},
+): Promise<string[] | null> {
   const nome = setor?.trim();
   if (!nome || nome.length > 80) return null;
   try {
@@ -321,6 +326,7 @@ export async function idsDoSetorEscolhido(organizationId: string, setor: string 
     return idsDoSetor((data ?? []) as SessaoDoSetor[], nome);
   } catch (erro) {
     logarFalha(organizationId, erro);
+    if (opcoes.estrito) throw erro;
     return null;
   }
 }
@@ -331,6 +337,22 @@ export async function filtroDoSetorEstrito(organizationId: string, userId: strin
   const bloqueados = await bloqueadosDaSessao(admin, organizationId, userId);
   if (bloqueados.length === 0) return null;
   return predicadoDoSetor(bloqueados, userId, await participacoesDe(admin, organizationId, userId));
+}
+
+/**
+ * O recorte numa carga só, para quem precisa do filtro E dos números bloqueados
+ * (as contagens: parte vai pelo `or=`, parte por parâmetro da função do banco).
+ * Falha LANÇA: a contagem nunca sai sem o recorte (a lista segue com `filtroDoSetorPara`).
+ */
+export async function recorteDoSetorPara(
+  organizationId: string,
+  userId: string,
+): Promise<{ bloqueados: string[]; filtro: string | null }> {
+  const admin = createAdminClient();
+  const bloqueados = await bloqueadosDaSessao(admin, organizationId, userId);
+  if (bloqueados.length === 0) return { bloqueados, filtro: null };
+  const participando = await participacoesDe(admin, organizationId, userId);
+  return { bloqueados, filtro: predicadoDoSetor(bloqueados, userId, participando) };
 }
 
 export async function filtroDoSetorPara(organizationId: string, userId: string): Promise<string | null> {
