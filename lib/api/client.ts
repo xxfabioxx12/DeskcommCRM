@@ -66,8 +66,9 @@ const DEFAULT_TIMEOUT_MS = 10_000;
  * Pelo mesmo motivo que não se repete: o servidor não cancela nada quando o
  * cliente desiste. Abortar uma escrita aos 10s não a impede — só joga fora a
  * RESPOSTA que estava a caminho, trocando um resultado conhecido por uma
- * dúvida. Numa leitura, desistir cedo é bom (a tela não fica presa e a pessoa
- * pede de novo se quiser); numa escrita, desistir cedo não tem nada a ganhar.
+ * dúvida. Numa leitura, desistir cedo é bom (a tela não fica presa, e o GET
+ * ainda é repetido, então o orçamento dele não mudou); numa escrita, desistir
+ * cedo não tem nada a ganhar.
  *
  * 30s não é folga nova: é a mesma parede que a escrita já tinha, entregue como
  * UMA tentativa em vez de três. Chamada que precisa de mais passa `timeoutMs`
@@ -488,12 +489,8 @@ async function executarRequisicao<T>(
       //
       // Erro de REDE (servidor inalcançável) é indistinguível de timeout aqui,
       // e some no mesmo balde de propósito: na dúvida sobre uma escrita, não
-      // repetir é a direção segura.
-      //
-      // LEITURA que estourou o prazo também não se repete (DC-20261228-01): a
-      // primeira execução segue rodando no servidor, e repetir empilhava até
-      // três consultas num banco já lento. Erro de rede em GET segue repetindo.
-      if (MUTATING_METHODS.has(method) || timeoutController.signal.aborted) {
+      // repetir é a direção segura. Leitura (GET) segue retentando.
+      if (MUTATING_METHODS.has(method)) {
         throw err;
       }
       lastError = err;
