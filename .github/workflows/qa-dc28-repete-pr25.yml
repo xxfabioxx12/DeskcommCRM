@@ -1,0 +1,26 @@
+# DC-20261228-01: as 3 falhas a mais do PR 25 também acontecem na base? test:db inteiro, 2x em cada ref.
+name: qa-dc28-repete-pr25
+on:
+  push:
+    branches: ["deskcom/DC-20261228-01-qa-repete-pr25"]
+permissions:
+  contents: read
+jobs:
+  banco:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["2aa521d9a24886b21bea34ab855c64c0ef8a10ee", "a2324a8b1bce53519743d3261912af100805e4b9"]
+        vez: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
+      - uses: ./.github/actions/preparar-node
+      - run: pnpm test:db
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_DB_WORKERS: "4"
