@@ -127,7 +127,8 @@ for c in copias: print("   ", c)
 ok("6 cópias do supabase_admin, sem acl", [6, True], [len(copias), all(" supabase_admin " in c and c.endswith("padrao") for c in copias)])
 res = bateria("com as cópias")
 ok("enviar, baixar, assinar e apagar não dependem das funções", [], [k for k in ENVIO if res.get(k) != "ok"])
-ok("toda listagem falha", [], [k for k in res if (k.startswith("LISTAR") or k.startswith("SQL")) and res[k] == "ok"])
+ok("o que quebra com as cópias", ["LISTAR (app)", "LISTAR v2 pastas", "SQL multipart (S3)", "SQL tamanho por balde"],
+   [k for k, v in res.items() if v != "ok"])
 ok("o erro é função ambígua", True, "42725" in log_storage() or "not unique" in log_storage())
 
 etapa("corrigir (sem reiniciar o serviço)")
@@ -162,6 +163,10 @@ res = bateria("v1.76.0 depois de corrigir"); ok("v1.76.0: listagem do app funcio
 atual = foto()
 cod, err = psql("db", CORRIGIR, um=True, parar=False)
 ok("corrigir depois da atualização não apaga nada", [True, atual], [cod != 0, foto()])
+
+etapa("controle: v1.76.0 num banco que nunca teve cópia")
+subir_banco(); ok("v1.76.0 limpo sobe", True, subir_storage("v1.76.0"))
+res = bateria("v1.76.0 limpo"); print("falha também sem nunca ter tido cópia:", [k for k, v in res.items() if v != "ok"])
 
 etapa("fim")
 run("docker", "rm", "-f", "db", "st")
