@@ -796,11 +796,20 @@ function InboxNoEscopo({
   // painel dizia "Selecione uma conversa" sobre a conversa aberta (DC-20261228-01).
   const copiaDaLista = (): ConversationWithContact | null => {
     if (!selectedId || ehRecusaDeAcesso(single.error) || !linhaPermitida(selectedId)) return null;
-    for (const [, lista] of qc.getQueriesData<{ pages?: Array<{ data: ConversationWithContact[] }> }>({ queryKey: ["conversations"] })) {
-      const linha = lista?.pages?.flatMap((p) => p.data).find((c) => c.id === selectedId);
-      if (linha) return linha;
+    // Mais de uma lista guardada pode ter a conversa: vale a lida por último,
+    // senão o painel mostraria o dono anterior até a leitura avulsa chegar.
+    let copia: ConversationWithContact | null = null;
+    let lidaEm = -1;
+    for (const [, lista] of qc.getQueriesData<{ pages?: Array<{ data: ConversationWithContact[]; consultaIniciadaEm?: number }> }>({ queryKey: ["conversations"] })) {
+      for (const pagina of lista?.pages ?? []) {
+        const linha = pagina.data.find((c) => c.id === selectedId);
+        if (linha && (pagina.consultaIniciadaEm ?? 0) > lidaEm) {
+          copia = linha;
+          lidaEm = pagina.consultaIniciadaEm ?? 0;
+        }
+      }
     }
-    return null;
+    return copia;
   };
   const selectedConversation: ConversationWithContact | null = recuperando || acessoEncerrado
     ? null

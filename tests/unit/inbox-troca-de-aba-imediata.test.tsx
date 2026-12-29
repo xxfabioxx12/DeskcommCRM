@@ -51,7 +51,12 @@ vi.mock("@/components/inbox/ConversationList", () => ({
   ),
 }));
 vi.mock("@/components/inbox/ConversationHeader", () => ({
-  ConversationHeader: () => <h2>Cliente da lista</h2>,
+  ConversationHeader: ({ conversation }: { conversation: { assigned_to_user_id?: string } }) => (
+    <>
+      <h2>Cliente da lista</h2>
+      <span data-testid="dono">{conversation.assigned_to_user_id}</span>
+    </>
+  ),
 }));
 vi.mock("@/components/inbox/ChatThread", () => ({ ChatThread: () => null }));
 vi.mock("@/components/inbox/Composer", () => ({ Composer: () => null }));
@@ -145,6 +150,24 @@ describe("trocar de aba", () => {
 
     expect(screen.getByRole("heading", { name: "Cliente da lista" })).toBeVisible();
     expect(screen.queryByText("Selecione uma conversa")).toBeNull();
+  });
+
+  // Duas listas guardadas com a mesma conversa: vale a lida por último, não a primeira.
+  it("a cópia mostrada é a da leitura mais recente", async () => {
+    const lida = (dono: string, em: number) => ({
+      pages: [{ data: [{ ...linha, assigned_to_user_id: dono }], consultaIniciadaEm: em }],
+      pageParams: [undefined],
+    });
+    qc.setQueryData(["conversations", { tab: "mine" }], lida("dono-antigo", 1_000));
+    qc.setQueryData(["conversations", { tab: "all" }], lida("dono-atual", 2_000));
+    get.mockImplementation(() => new Promise(() => {}));
+    render(<QueryClientProvider client={qc}><InboxLayout /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Cliente da lista" }));
+    lista.data = { ...lista.data, pages: [{ data: [], consultaIniciadaEm: 0 }] };
+
+    fireEvent.click(screen.getByRole("button", { name: "Fechadas" }));
+
+    expect(screen.getByTestId("dono")).toHaveTextContent("dono-atual");
   });
 
   // O defeito que reprovou a primeira versão: a aba de antes voltava por cima.
