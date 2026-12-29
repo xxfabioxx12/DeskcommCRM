@@ -43,6 +43,14 @@ function banco(linhas: Linha[]) {
     if (!url.pathname.endsWith("/conversations")) return Response.json([]);
     pedidos.push(url);
     let visiveis = linhas;
+    // A lista pede, além do cursor, o limite da coluna de ordem e, no fim das datadas,
+    // as linhas sem data (`is.null`). Filtro desconhecido reprova em vez de ser ignorado.
+    for (const filtro of url.searchParams.getAll("last_message_at")) {
+      const [op, ...valor] = filtro.split(".");
+      if (filtro === "is.null") visiveis = visiveis.filter((l) => l.last_message_at === null);
+      else if (op === "lte") visiveis = visiveis.filter((l) => l.last_message_at <= valor.join("."));
+      else throw new Error(`filtro inesperado: ${filtro}`);
+    }
     for (const cursor of url.searchParams.getAll("or")) {
       const m = /^\(last_message_at\.lt\.([^,]+),/.exec(cursor);
       if (!m) throw new Error(`or inesperado: ${cursor}`);
