@@ -4,6 +4,7 @@
  * messages.media_derived_text. Camada UNIVERSAL da Onda 3 — o texto alimenta
  * qualquer modelo de chat. Retry/backoff delegados ao drain (padrão do repo).
  */
+import { LIMITE_DA_LEITURA_POR_IA_MS } from "@/lib/messaging/media/limite-da-leitura";
 import { generateText } from "ai";
 import type pg from "pg";
 
@@ -1125,6 +1126,7 @@ function buildDeriveDeps(
         // agente: o que a organização configurou, ou 4096, muito acima da
         // saída medida (máx. 182 tokens).
         maxOutputTokens: tetoDeSaida(tetoDeSaidaDaOrganizacao(llm.params), undefined),
+        abortSignal: AbortSignal.timeout(LIMITE_DA_LEITURA_POR_IA_MS),
       });
     } catch (err) {
       registrarChamadaDeMidia(admin, orgId, () =>

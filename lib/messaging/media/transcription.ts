@@ -4,6 +4,7 @@
  * modelo de chat (camada universal). Um backend mlx-whisper local implementa a
  * mesma interface para self-host em Apple Silicon (fora deste MVP).
  */
+import { LIMITE_DA_LEITURA_POR_IA_MS } from "@/lib/messaging/media/limite-da-leitura";
 import { custoDeAudioCents, type TokenUsage } from "@/lib/agent-engine/edge/llm/pricing";
 
 export interface TranscriptionProvider {
@@ -172,6 +173,7 @@ export function apiTranscriptionProvider(
     for (const [campo, valor] of camposDeIdioma(model, creds.languages ?? [])) form.append(campo, valor);
     const res = await fetchImpl(`${base}/v1/audio/transcriptions`, {
       method: "POST",
+      signal: AbortSignal.timeout(LIMITE_DA_LEITURA_POR_IA_MS),
       headers: { ...creds.headers, Authorization: `Bearer ${creds.apiKey}` },
       body: form,
     });

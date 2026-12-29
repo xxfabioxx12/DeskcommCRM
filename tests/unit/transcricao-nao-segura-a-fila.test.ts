@@ -119,4 +119,11 @@ describe("transcrição presa não segura o resto da fila", () => {
     await drainEventLog(admin() as never);
     expect(feitos).toEqual(["msg", "midia"]);
   });
+
+  it("sem faixa, a leitura por IA é a última do lote, mesmo sendo a mais antiga", async () => {
+    linhas().push(evento("audio", "media.derive_requested"), evento("msg", "message.received"), evento("midia", "media.persist_requested"));
+    void drainEventLog(admin() as never);
+    await vi.waitFor(() => expect(presas).toEqual(["audio"]));
+    expect(feitos).toEqual(["msg", "midia"]);
+  });
 });

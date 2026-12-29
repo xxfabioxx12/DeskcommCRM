@@ -80,6 +80,7 @@
  * réguas para o mesmo knob divergem caladas. Teste que precisa variar esses
  * knobs mocka `@/lib/env` (ver `tests/unit/midia-base-url-do-binding.test.ts`).
  */
+import { LIMITE_DA_LEITURA_POR_IA_MS } from "@/lib/messaging/media/limite-da-leitura";
 import { generateText } from "ai";
 
 import { transcreveAudio } from "@/lib/agent-engine/edge/llm/capabilities";
@@ -311,6 +312,7 @@ export function transcricaoPeloModelo(modelo: {
         },
       ],
       maxOutputTokens: TETO_DE_SAIDA_DA_TRANSCRICAO,
+      abortSignal: AbortSignal.timeout(LIMITE_DA_LEITURA_POR_IA_MS),
     });
     return {
       texto: (res.text ?? "").trim(),

@@ -389,7 +389,16 @@ export async function drainEventLog(
     for (const id of orgIds) if (!operantes.has(id)) parados.add(id);
   }
 
-  for (const raw of rows ?? []) {
+  // A leitura por IA vai para o FIM do lote: os drenos sem faixa (rota de cron,
+  // relógio, app sem worker) não podem deixar mensagem, mídia nem venda
+  // esperando por ela. Entre os demais a ordem de chegada não muda.
+  const lote = [...(rows ?? [])].sort(
+    (a, b) =>
+      Number((a as { event_type: string }).event_type === EVENTO_DA_FAIXA_LENTA) -
+      Number((b as { event_type: string }).event_type === EVENTO_DA_FAIXA_LENTA),
+  );
+
+  for (const raw of lote) {
     const row = raw as unknown as EventRow;
     summary.scanned += 1;
 

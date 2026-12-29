@@ -8,6 +8,7 @@
  * `model`. Tratar como "mesmo formato, endpoint diferente" seria a mesma
  * mentira que a credencial de serviço existe para evitar.
  */
+import { LIMITE_DA_LEITURA_POR_IA_MS } from "@/lib/messaging/media/limite-da-leitura";
 import { extFor, type TranscriptionProvider } from "./transcription";
 
 export interface ElevenLabsTranscriptionCreds {
@@ -35,6 +36,7 @@ export function elevenLabsTranscriptionProvider(
       );
       const res = await fetchImpl(`${BASE}/v1/speech-to-text`, {
         method: "POST",
+        signal: AbortSignal.timeout(LIMITE_DA_LEITURA_POR_IA_MS),
         headers: { "xi-api-key": creds.apiKey },
         body: form,
       });
