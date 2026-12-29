@@ -244,13 +244,28 @@ chmod 600 "$AUTH_FILE"
 : > "$DESTINO"
 # ── Espalhado no minuto (cópia NODZ) ────────────────────────────────────────
 # O crond dispara tudo no segundo 0: 14 chamadas ao app no mesmo instante, 30 a 41
-# nos múltiplos de 5. Cada linha espera o seu degrau (0 a 39 s) antes de chamar.
-# A frequência de cada rotina não muda; só a fase dentro do minuto.
-n=0
+# nos múltiplos de 5. Cada linha espera o seu degrau antes de chamar.
+#
+# ⚠️ A ESPERA CONTA COMO EXECUÇÃO: o crond não inicia uma rotina enquanto a
+# anterior roda. Medido no busybox 1.36.1: espera + trabalho de 45 s roda todo
+# minuto; 52 ou 55 s roda um minuto sim, outro não. Por isso:
+#   - rotina de todo minuto: 0 a 6 s;
+#   - historico-import: 0 (trabalha até 45 s, lib/channels/historico/prazo.ts);
+#   - as outras (5 min ou mais): 7 a 39 s, que é quem forma o pico de :05/:10/:30.
+# Vigiado em tests/unit/scheduler-espera-cabe-no-minuto.test.ts.
+curtas=0
+longas=0
 echo "$CRONS" | while IFS='|' read -r quando timeout rota; do
   [ -n "$rota" ] || continue
-  atraso=$((n * 7 % 40))
-  n=$((n + 1))
+  if [ "$rota" = "api/v1/cron/historico-import" ]; then
+    atraso=0
+  elif [ "$quando" = "* * * * *" ]; then
+    atraso=$((curtas % 7))
+    curtas=$((curtas + 1))
+  else
+    atraso=$((7 + longas * 7 % 33))
+    longas=$((longas + 1))
+  fi
   # `>/dev/null` só no STDOUT: o corpo da resposta é grande e não interessa aqui.
   # O STDERR era o que a redireção antiga (`>/dev/null 2>&1`) engolia junto — e
   # foi ali que a issue #1109 ficou seis versões invisível: o `sync-model-catalog`
