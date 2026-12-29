@@ -1,5 +1,6 @@
 "use client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { useMutation, useQueryClient, type MutateOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -9,24 +10,30 @@ import { trocarTagsNaTela } from "@/lib/inbox/tags-na-tela";
 
 type ContactPatch = z.output<ReturnType<typeof contactPatchSchemaDoPais>>;
 
+/**
+ * O id do contato viaja COM o pedido, preso no momento do clique (DC-20261228-02).
+ * O React Query troca as funções de uma gravação em andamento pelas do último
+ * desenho da tela: um `id` lido lá dentro pode já ser o de outro cliente.
+ */
+type Gravacao = { contato: string; patch: ContactPatch };
+type Opcoes = MutateOptions<{ data: Contact }, Error, Gravacao, { desfazer: () => void } | undefined>;
+
 export function useUpdateContact(id: string) {
   const qc = useQueryClient();
-  return useMutation({
-    // Duas gravações do mesmo contato nunca correm juntas: a última é a que fica.
-    scope: { id: `contato:${id}` },
-    mutationFn: async (patch: ContactPatch) =>
-      apiClient.patch<{ data: Contact }>(`/api/v1/contacts/${id}`, patch),
-    onMutate: async (patch: ContactPatch) =>
-      patch.tags ? { desfazer: await trocarTagsNaTela(qc, { contato: id }, patch.tags) } : undefined,
-    onError: (err, _patch, contexto) => {
+  const { mutate, mutateAsync, ...gravacao } = useMutation({
+    mutationFn: async ({ contato, patch }: Gravacao) =>
+      apiClient.patch<{ data: Contact }>(`/api/v1/contacts/${contato}`, patch),
+    onMutate: async ({ contato, patch }: Gravacao) =>
+      patch.tags ? { desfazer: await trocarTagsNaTela(qc, { contato }, patch.tags) } : undefined,
+    onError: (err: Error, _gravacao, contexto) => {
       contexto?.desfazer();
       // A releitura diz o que o servidor de fato guardou.
       void qc.invalidateQueries({ queryKey: ["conversation"] });
       void qc.invalidateQueries({ queryKey: ["conversations"] });
       showApiError(err);
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["contact", id] });
+    onSuccess: (_resposta, { contato }) => {
+      qc.invalidateQueries({ queryKey: ["contact", contato] });
       qc.invalidateQueries({ queryKey: ["contacts"] });
       // O Inbox (CRMSidePanel) lê o contato via conversation.contacts, não via
       // ["contact", id] — sem isto, editar tags/nome do contato por aqui não
@@ -43,4 +50,15 @@ export function useUpdateContact(id: string) {
       qc.invalidateQueries({ queryKey: ["contact-tag-vocabulary"] });
     },
   });
+  return {
+    ...gravacao,
+    mutate: useCallback(
+      (patch: ContactPatch, opcoes?: Opcoes) => mutate({ contato: id, patch }, opcoes),
+      [mutate, id],
+    ),
+    mutateAsync: useCallback(
+      (patch: ContactPatch, opcoes?: Opcoes) => mutateAsync({ contato: id, patch }, opcoes),
+      [mutateAsync, id],
+    ),
+  };
 }

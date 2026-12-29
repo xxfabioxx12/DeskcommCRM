@@ -1723,7 +1723,7 @@ export function CRMSidePanel({
           </div>
           {tagEditorOpen && contactId && (
             // Contexto de PESSOA: a etiqueta vai para `contacts.tags` (#2979).
-            <ContactTagsEditor entityId={contactId} orgId={conversation.organization_id} tags={tags} />
+            <ContactTagsEditor key={contactId} entityId={contactId} orgId={conversation.organization_id} tags={tags} />
           )}
         </div>
         <Separator />
@@ -1740,6 +1740,7 @@ export function CRMSidePanel({
               </div>
             ) : (
               <ConversationTagsEditor
+                key={conversation.id}
                 conversationId={conversation.id}
                 orgId={conversation.organization_id}
                 tags={conversation.tags ?? []}
