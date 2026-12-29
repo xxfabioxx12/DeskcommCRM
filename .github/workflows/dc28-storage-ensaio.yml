@@ -1,0 +1,13 @@
+name: dc28-storage-ensaio
+on:
+  push:
+    branches: ["deskcom/DC-20261228-01-storage-ensaio"]
+permissions:
+  contents: read
+jobs:
+  ensaio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -u scripts/dc28/storage.py
