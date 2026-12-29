@@ -48,6 +48,13 @@ describe("a espera do scheduler cabe no intervalo da rotina", () => {
     expect(deMinuto.filter((l) => l.atraso > ESPERA_MAXIMA_DE_MINUTO_S)).toEqual([]);
   });
 
+  // A espera curta vale só para o texto "* * * * *" (aqui e no entrypoint). Sem esta
+  // lista fechada, "*/1 * * * *" ou "0-59 * * * *" pegaria o degrau longo.
+  it("fora de \"* * * * *\", a rotina roda de 5 em 5 minutos ou mais espaçada", () => {
+    const outras = linhas.filter((l) => l.quando !== "* * * * *");
+    expect(outras.filter((l) => !/^(\d+|\*\/([5-9]|[1-5]\d)) /.test(l.quando))).toEqual([]);
+  });
+
   it("historico-import: espera + prazo da chamada cabe no limite", () => {
     const historico = deMinuto.find((l) => l.rota === "api/v1/cron/historico-import");
     expect(historico).toBeDefined();
