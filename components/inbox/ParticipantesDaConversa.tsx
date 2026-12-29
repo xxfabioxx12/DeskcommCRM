@@ -2,6 +2,7 @@
 import { useState } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
+import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -266,7 +267,9 @@ export function ParticipantesDaConversa({ conversationId, podeConvidar, atendent
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
+    // No celular a barra rola de lado: com o aviso no meio, Transferir e Concluir
+    // saíam da tela. Ele vai para o fim só na falha; a ordem do DOM não muda.
+    <div className={cn("flex min-w-0 items-center gap-1.5", falhou && "max-md:order-last")}>
       {falhou && (
         <FalhaDoBloco
           testid="falha-dos-participantes"
