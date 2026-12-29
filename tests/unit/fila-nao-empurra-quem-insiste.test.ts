@@ -254,6 +254,8 @@ function linha(id: string, awaitingSince: string, lastInboundAt: string) {
     // Campo calculado 9765: o eq `contato_pessoal=false` da lista tem de casar.
     contato_pessoal: false,
     contato_dono_pessoal: null,
+    // Campo calculado da Fila (DC-20261228-01).
+    cliente_ja_escreveu: true,
     awaiting_since: awaitingSince,
     last_inbound_at: lastInboundAt,
     last_message_at: lastInboundAt,
@@ -307,19 +309,24 @@ describe("a aba Fila devolve o cliente que insiste na frente", () => {
     expect(esperaDaConversa(primeira)).toBe(T("10:00"));
   });
 
-  it("quem nunca recebeu mensagem do cliente vai para o fim, não para o topo", async () => {
+  // Decisão do dono (DC-20261228-01): antes ia para o fim da Fila; agora fica fora dela.
+  it("quem nunca escreveu não entra na Fila", async () => {
     const { client } = fakeSupabase([
-      { ...linha("conv-sem-mensagem", T("10:00"), T("10:00")), awaiting_since: null },
+      {
+        ...linha("conv-sem-mensagem", T("10:00"), T("10:00")),
+        awaiting_since: null,
+        cliente_ja_escreveu: false,
+      },
       linha("conv-b", T("10:05"), T("10:05")),
     ]);
 
     const r = await listConversationsHandler(
       client,
       ctx,
-      { limit: 50, comando: ["aguardando"] } as never,
+      { limit: 50, comando: ["aguardando"], so_quem_escreveu: true } as never,
     );
 
-    expect(r.conversations.map((c) => c.id)).toEqual(["conv-b", "conv-sem-mensagem"]);
+    expect(r.conversations.map((c) => c.id)).toEqual(["conv-b"]);
   });
 
   it("a aba de atividade recente continua por última mensagem", async () => {

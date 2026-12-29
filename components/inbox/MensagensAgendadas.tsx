@@ -32,6 +32,8 @@ import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useUploadMedia } from "@/hooks/inbox/useUploadMedia";
 import { instanteDeLocal, parseLocal } from "@/lib/agendamento-mensagem/recorrencia";
 import { desfechoDoAgendamento, type Desfecho } from "@/lib/agendamento-mensagem/desfecho";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 /** O anexo do agendamento (#5980): o descritor que a rota de mídia da conversa devolve. */
 interface AnexoDoAgendamento {
@@ -127,7 +129,6 @@ function useAgendamentosDaEmpresa(pagina: number, ativo: boolean) {
       ),
     enabled: ativo,
     staleTime: 0,
-    retry: 3,
     refetchOnWindowFocus: true,
   });
 }
@@ -140,7 +141,6 @@ function useAgendamentos(conversationId: string) {
         `/api/v1/mensagens-agendadas?conversation_id=${encodeURIComponent(conversationId)}`,
       ),
     staleTime: 0,
-    retry: 3,
     refetchOnWindowFocus: true,
   });
 }
@@ -178,7 +178,6 @@ function useOcorrencias(conversationId: string, ativo: boolean) {
       ),
     enabled: ativo,
     staleTime: 0,
-    retry: 3,
     refetchOnWindowFocus: true,
   });
 }
@@ -213,6 +212,8 @@ export function MensagensAgendadasBotao({
   const t = useT();
   const consulta = useAgendamentos(conversationId);
   const pendentes = (consulta.data?.data ?? []).filter((a) => a.status === "agendada").length;
+  // Sem leitura nenhuma, o selo não pode sumir como se fosse zero.
+  const semLeitura = consulta.isError && !consulta.data && !ehRecusaDeAcesso(consulta.error);
 
   return (
     <>
@@ -222,14 +223,14 @@ export function MensagensAgendadasBotao({
         size="icon"
         className="relative hidden shrink-0 @min-[28rem]:inline-flex"
         onClick={() => onAbertoChange(true)}
-        aria-label={t("Mensagens agendadas")}
-        title={t("Mensagens agendadas")}
+        aria-label={semLeitura ? t("Não foi possível carregar as mensagens agendadas.") : t("Mensagens agendadas")}
+        title={semLeitura ? t("Não foi possível carregar as mensagens agendadas.") : t("Mensagens agendadas")}
         data-testid="botao-mensagens-agendadas"
       >
         <CalendarClock className="size-5" aria-hidden />
-        {pendentes ? (
+        {pendentes || semLeitura ? (
           <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">
-            {pendentes}
+            {semLeitura ? "!" : pendentes}
           </span>
         ) : null}
       </Button>
@@ -266,6 +267,16 @@ function MensagensAgendadasDialog({
   const ocorrencias = useOcorrencias(conversationId, relatorio);
   const historicoDasSeries = ocorrencias.data?.data ?? [];
   const quando = (iso: string) => new Date(iso).toLocaleString(tag, { dateStyle: "short", timeStyle: "short" });
+  // Recusa de acesso segue como antes; qualquer outra falha aparece (#A: dizer
+  // "nenhuma" sem ter lido fazia agendar de novo e o cliente receber em dobro).
+  const falhou = (q: { isError: boolean; error: unknown }) => q.isError && !ehRecusaDeAcesso(q.error);
+  const falhaDaLista = falhou(consulta);
+  const falhaDoHistorico = relatorio && (falhaDaLista || falhou(ocorrencias));
+  const falhaVisivel = relatorio ? falhaDoHistorico : falhaDaLista;
+  const tentarLeituras = () => {
+    void consulta.refetch();
+    if (relatorio) void ocorrencias.refetch();
+  };
   const atualizar = () => qc.invalidateQueries({ queryKey: chave(conversationId) });
 
   async function cancelar(id: string) {
@@ -312,6 +323,14 @@ function MensagensAgendadasDialog({
           />
         ) : (
           <div className="space-y-3">
+            {!verTodos && falhaVisivel && (relatorio ? historico.length + historicoDasSeries.length : pendentes.length) > 0 && (
+              <FalhaDoBloco
+                testid="falha-das-agendadas"
+                desatualizado
+                mensagem={t("Não foi possível carregar as mensagens agendadas.")}
+                onTentar={tentarLeituras}
+              />
+            )}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
@@ -347,8 +366,10 @@ function MensagensAgendadasDialog({
               <>
                 {empresa.isPending ? (
                   <p className="text-sm text-muted-foreground">{t("Carregando…")}</p>
-                ) : empresa.isError ? (
+                ) : empresa.isError && ehRecusaDeAcesso(empresa.error) ? (
                   <p className="text-sm text-muted-foreground">{t("Não consegui carregar os envios.")}</p>
+                ) : empresa.isError && listaDaEmpresa.length === 0 ? (
+                  <FalhaDoBloco mensagem={t("Não consegui carregar os envios.")} onTentar={() => void empresa.refetch()} />
                 ) : listaDaEmpresa.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     {t("Nenhum envio agendado nas conversas que você enxerga.")}
@@ -377,6 +398,9 @@ function MensagensAgendadasDialog({
                     })}
                   </ul>
                 )}
+                {falhou(empresa) && listaDaEmpresa.length > 0 && (
+                  <FalhaDoBloco desatualizado mensagem={t("Não consegui carregar os envios.")} onTentar={() => void empresa.refetch()} />
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted-foreground">
                     {t("Página")} {pagina + 1}
@@ -403,8 +427,14 @@ function MensagensAgendadasDialog({
                   </div>
                 </div>
               </>
-            ) : consulta.isPending ? (
+            ) : consulta.isPending || (relatorio && ocorrencias.isPending) ? (
               <p className="text-sm text-muted-foreground">{t("Carregando…")}</p>
+            ) : falhaVisivel && (relatorio ? historico.length + historicoDasSeries.length : pendentes.length) === 0 ? (
+              <FalhaDoBloco
+                testid="falha-das-agendadas"
+                mensagem={t("Não foi possível carregar as mensagens agendadas.")}
+                onTentar={tentarLeituras}
+              />
             ) : relatorio ? (
               historico.length === 0 && historicoDasSeries.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t("Nenhum envio agendado saiu desta conversa ainda.")}</p>

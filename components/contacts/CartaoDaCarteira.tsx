@@ -11,6 +11,8 @@ import { useCarteiraDoContato, useDefinirCarteira } from "@/hooks/contacts/useCa
 import { useT } from "@/hooks/i18n/useT";
 import { UsersThree } from "@/lib/ui/icons";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 interface Props {
   contactId: string;
@@ -85,10 +87,21 @@ export function CartaoDaCarteira({ contactId, compacto = false }: Props) {
   const mudou = selecionadoLimpo !== donoAtual;
 
   // Erro de leitura não é "sem dono": afirmar ausência sem ter lido seria mentir.
-  if (carteira.isError) return null;
+  if (carteira.isError && ehRecusaDeAcesso(carteira.error)) return null;
+  const aviso = carteira.isError ? (
+    <FalhaDoBloco
+      testid="falha-da-carteira"
+      className="mb-2"
+      mensagem={t("Não foi possível carregar a carteira deste cliente.")}
+      desatualizado={Boolean(carteira.data)}
+      onTentar={() => void carteira.refetch()}
+    />
+  ) : null;
+  if (aviso && !carteira.data) return aviso;
 
   return (
     <Card className={compacto ? "p-2" : "p-4"} data-testid="carteira-do-contato">
+      {aviso}
       <div className={compacto ? "flex items-center gap-2" : "flex items-start gap-3"}>
         <UsersThree
           size={compacto ? 14 : 20}

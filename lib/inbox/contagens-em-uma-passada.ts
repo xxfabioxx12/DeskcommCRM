@@ -32,6 +32,9 @@ import { STATUS_ENCERRADOS_LISTA, preFiltroDoComando } from "@/lib/inbox/comando
 /** Nome da função no banco: um lugar só, para o teste poder procurá-lo. */
 export const FUNCAO_DAS_CONTAGENS = "fn_inbox_contagens";
 
+/** Pede à função o número da Fila só com quem já escreveu (9053), sem mudar a assinatura. */
+export const MARCA_SO_QUEM_ESCREVEU = "so_quem_escreveu";
+
 /** Tudo o que a rota decidiu — a função aplica, não reinterpreta. */
 export interface FiltrosDaPassada {
   organizacao: string;
@@ -50,6 +53,10 @@ export interface FiltrosDaPassada {
   setores: readonly string[];
   /** `TETO_DAS_PASTAS` — o número que vira "99+" no badge. */
   teto: number;
+  /** Números que o atendente não vê (`bloqueadosDaTela`). Vazio = vê todos. */
+  bloqueados?: readonly string[];
+  /** Os números do setor escolhido na tela. `null` = todos; vazio = nenhum. */
+  canais?: readonly string[] | null;
 }
 
 /** Os mesmos seis números da resposta, mais o pessoal e o mapa por fila. */
@@ -77,7 +84,7 @@ export interface ClienteDaPassada {
   rpc(
     nome: string,
     argumentos: Record<string, unknown>,
-  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  ): PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
 }
 
 /**
@@ -97,7 +104,8 @@ export function parametrosDaPassada(filtros: FiltrosDaPassada): Record<string, u
     p_so_nao_lidas: filtros.soNaoLidas,
     p_usuario: filtros.usuario,
     p_participadas: [...filtros.participadas],
-    p_comandos: [...filtros.comandos],
+    // A marca vai só na lista; o pré-filtro continua saindo dos comandos de verdade.
+    p_comandos: [...filtros.comandos, MARCA_SO_QUEM_ESCREVEU],
     p_prefiltro: preFiltroDoComando(filtros.comandos) !== null,
     p_encerrados: [...STATUS_ENCERRADOS_LISTA],
     p_terminais: [...CONVERSATION_TERMINAL_STATUSES],
@@ -106,6 +114,11 @@ export function parametrosDaPassada(filtros: FiltrosDaPassada): Record<string, u
     // campos calculados (migration 9765) a partir de p_usuario; sem listas de ids.
     p_setores: [...filtros.setores],
     p_teto: filtros.teto,
+    // Sem recorte nem setor escolhido: a função de sempre (9034). Com um dos dois:
+    // a da 9047, que exige os dois. Sem ela no banco a chamada erra, de propósito.
+    ...(filtros.bloqueados?.length || filtros.canais
+      ? { p_bloqueados: [...(filtros.bloqueados ?? [])], p_canais: filtros.canais ? [...filtros.canais] : null }
+      : {}),
   };
 }
 
@@ -157,9 +170,9 @@ export function placarDaPassada(cru: unknown): PlacarDaPassada | null {
 export async function lerContagensEmUmaPassada(
   db: ClienteDaPassada,
   filtros: FiltrosDaPassada,
-): Promise<{ placar: PlacarDaPassada } | { erro: string }> {
+): Promise<{ placar: PlacarDaPassada } | { erro: string; codigo?: string }> {
   const resposta = await db.rpc(FUNCAO_DAS_CONTAGENS, parametrosDaPassada(filtros));
-  if (resposta.error) return { erro: resposta.error.message };
+  if (resposta.error) return { erro: resposta.error.message, codigo: resposta.error.code };
   const placar = placarDaPassada(resposta.data);
   if (!placar) return { erro: `${FUNCAO_DAS_CONTAGENS} respondeu fora do contrato` };
   return { placar };

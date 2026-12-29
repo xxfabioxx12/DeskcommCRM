@@ -16,17 +16,22 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { idsDosCanaisDesativados } from "@/lib/channels/desativado";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
+import { registrarErroDaRota } from "@/lib/log/erro-da-rota";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 import { orgTemAutomatico } from "@/lib/ai/agents/org-tem-automatico";
-import { comandosDaFila, comPreFiltroDoComando } from "@/lib/inbox/comando-da-conversa";
+import {
+  CAMPO_CLIENTE_JA_ESCREVEU,
+  comandosDaFila,
+  comPreFiltroDoComando,
+} from "@/lib/inbox/comando-da-conversa";
 import {
   lerContagensEmUmaPassada,
   type PlacarDaPassada,
 } from "@/lib/inbox/contagens-em-uma-passada";
 import { aplicarMarcadores, modoDeEtiqueta } from "@/lib/inbox/marcador-da-conversa";
 import { createClient } from "@/lib/supabase/server";
-import { filtroDoSetorPara, idsDoSetorEscolhido } from "@/lib/inbox/recorte-do-setor";
+import { idsDoSetorEscolhido, recorteDoSetorPara } from "@/lib/inbox/recorte-do-setor";
 
 export const dynamic = "force-dynamic";
 
@@ -148,6 +153,7 @@ export function placarDasLinhas(resposta: {
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
+  const inicio = Date.now();
   const supabase = await createClient();
 
   const {
@@ -210,8 +216,19 @@ export async function GET(req: NextRequest): Promise<Response> {
   // e aba nunca divergirem.
   const idsDesativados = await idsDosCanaisDesativados(supabase, org);
   // Cópia NODZ: o badge conta o mesmo recorte de setor que a lista mostra.
-  const filtroDoSetor = await filtroDoSetorPara(org, user.id);
-  const canaisDoSetor = await idsDoSetorEscolhido(org, sp.get("setor"));
+  // Sem etiqueta quem conta é a função do banco: ela recebe os mesmos números
+  // bloqueados e os mesmos do setor escolhido (DC-20261228-01).
+  // Falha ao ler o setor é erro: nunca o número sem recorte.
+  let recorte: Awaited<ReturnType<typeof recorteDoSetorPara>>;
+  let canaisDoSetor: string[] | null;
+  try {
+    recorte = await recorteDoSetorPara(org, user.id);
+    canaisDoSetor = await idsDoSetorEscolhido(org, sp.get("setor"), { estrito: true });
+  } catch (erro) {
+    registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, erro as Error);
+    return fail("internal_error", "Não foi possível conferir o setor.", 500, { requestId });
+  }
+  const { bloqueados, filtro: filtroDoSetor } = recorte;
   const consultaCom = (
     /**
      * O que o `select` pede. `{ count: "exact", head: true }` CONTA sem trazer
@@ -295,7 +312,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   // dispara o `from("conversations")` no momento em que é chamada, e a passada
   // única não pode pagar uma leitura de `conversations` que ninguém vai esperar.
   const consultaDaFila = () =>
-    comPreFiltroDoComando(countExact().in("comando_da_conversa", comandosFila), comandosFila);
+    comPreFiltroDoComando(countExact().in("comando_da_conversa", comandosFila), comandosFila)
+      .eq(CAMPO_CLIENTE_JA_ESCREVEU, true);
 
   /**
    * O crachá da Fila responde AQUI, com a consulta que ele já pagava — só ela.
@@ -309,6 +327,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (somenteFila) {
     const fila = await consultaDaFila();
     if (fila.error) {
+      registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, fila.error);
       return fail("internal_error", fila.error.message, 500, { requestId });
     }
     return ok({ fila: fila.count ?? 0, unassigned: fila.count ?? 0 }, { requestId });
@@ -398,12 +417,18 @@ export async function GET(req: NextRequest): Promise<Response> {
       soNaoLidas,
       usuario: user.id,
       participadas: idsParticipadas,
+      bloqueados,
+      canais: canaisDoSetor,
       comandos: comandosFila,
       desativados: idsDesativados,
       setores: idsDasFilas,
       teto: TETO_DAS_PASTAS,
     });
     if ("erro" in leitura) {
+      registrarErroDaRota(
+        { metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio },
+        { message: leitura.erro, code: leitura.codigo },
+      );
       return fail("internal_error", leitura.erro, 500, { requestId });
     }
     placar = leitura.placar;
@@ -489,6 +514,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       archived.error ??
       pessoal.error;
     if (firstErr) {
+      registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations/counts", requestId, inicio }, firstErr);
       return fail("internal_error", firstErr.message, 500, { requestId });
     }
 
@@ -510,10 +536,9 @@ export async function GET(req: NextRequest): Promise<Response> {
     // instalação de referência tem cinco).
     const contagensPorFila = await Promise.all(
       idsDasFilas.map(async (idDaFila) => {
-        const r = await countExact([...semOFiltroDaTela, ["sector_id", idDaFila] as const]).in(
-          "comando_da_conversa",
-          comandosDaFila(automaticoDaOrg),
-        );
+        const r = await countExact([...semOFiltroDaTela, ["sector_id", idDaFila] as const])
+          .in("comando_da_conversa", comandosDaFila(automaticoDaOrg))
+          .eq(CAMPO_CLIENTE_JA_ESCREVEU, true);
         // Falha de UMA fila não derruba a tela: a contagem dela sai zero, que é
         // menos ruim que o inbox inteiro sem número. O erro real já vai ao log da
         // consulta, do lado do supabase-js.

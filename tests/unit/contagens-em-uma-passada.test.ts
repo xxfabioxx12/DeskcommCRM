@@ -253,7 +253,8 @@ describe("a passada leva as réguas do TypeScript", () => {
     const argumentos = chamadasRpc[0]?.argumentos ?? {};
     // `comandosDaFila(false)` = só `aguardando`, que está no conjunto do
     // pré-filtro: o booleano é consequência, não um `true` escrito à mão.
-    expect(argumentos.p_comandos).toEqual(comandosDaFila(false));
+    // Mais a marca da Fila só com quem já escreveu (DC-20261228-01).
+    expect(argumentos.p_comandos).toEqual([...comandosDaFila(false), "so_quem_escreveu"]);
     expect(argumentos.p_prefiltro).toBe(true);
   });
 

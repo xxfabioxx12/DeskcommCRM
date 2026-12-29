@@ -13,6 +13,7 @@ import { ContadorDaFila } from "@/components/shell/ContadorDaFila";
 import { ContadorDeTarefas } from "@/components/shell/ContadorDeTarefas";
 import { VersionFooter } from "@/components/shell/VersionFooter";
 import { LogotipoDoProduto, SimboloDoProduto } from "@/components/branding/MarcaDoProduto";
+import { SinalDoClique } from "@/components/shell/SinalDoClique";
 import { marcaEhADoProduto } from "@/lib/branding";
 import { useMarcaDaInstalacao } from "@/lib/branding/contexto";
 import { useAtalhosDoMenu } from "@/lib/branding/atalhos-contexto";
@@ -464,6 +465,7 @@ export function SidebarContent({
                           {item.contador === "tarefas" && (
                             <ContadorDeTarefas compacto={collapsed} />
                           )}
+                          <SinalDoClique />
                         </Link>
                       </li>
                     );
@@ -477,6 +479,7 @@ export function SidebarContent({
                         aria-current={pathname === group.hub.href ? "page" : undefined}
                         onClick={onNavigate}
                         className={cn(
+                          "relative",
                           // O hub é destino como qualquer outro: leva a classe do
                           // próprio href (`nav-item-crm`, `nav-item-ai`…). Sem ela,
                           // "Ver tudo em …" — a única porta de três grupos — ficava
@@ -492,6 +495,7 @@ export function SidebarContent({
                       >
                         <ArrowRight size={18} aria-hidden />
                         {!collapsed && <span className="truncate">{t(group.hub.label)}</span>}
+                        <SinalDoClique />
                       </Link>
                     </li>
                   )}
@@ -511,6 +515,7 @@ export function SidebarContent({
             aria-current={pathname.startsWith(rodape.href) ? "page" : undefined}
             onClick={onNavigate}
             className={cn(
+              "relative",
               "mb-0.5 flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
               classeDoItem(rodape.href),
               pathname.startsWith(rodape.href) && CLASSE_DO_ITEM_ATIVO,
@@ -522,6 +527,7 @@ export function SidebarContent({
           >
             <Gear size={18} aria-hidden />
             {!collapsed && <span className="truncate">{t(rodape.label)}</span>}
+            <SinalDoClique />
           </Link>
         )}
         {ajuda && (
@@ -536,6 +542,7 @@ export function SidebarContent({
             aria-current={pathname.startsWith(ajuda.href) ? "page" : undefined}
             onClick={onNavigate}
             className={cn(
+              "relative",
               "mb-0.5 flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
               classeDoItem(ajuda.href),
               pathname.startsWith(ajuda.href) && CLASSE_DO_ITEM_ATIVO,
@@ -547,6 +554,7 @@ export function SidebarContent({
           >
             <BookOpen size={18} aria-hidden />
             {!collapsed && <span className="truncate">{t(ajuda.label)}</span>}
+            <SinalDoClique />
           </Link>
         )}
         <VersionFooter collapsed={collapsed} onNavigate={onNavigate} />

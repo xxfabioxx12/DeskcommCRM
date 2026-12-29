@@ -167,10 +167,32 @@ describe("apiClient", () => {
     }
   });
 
-  it("t10: GET que estoura o tempo CONTINUA sendo repetido — ler de novo é barato e seguro", async () => {
+  /**
+   * DC-20261228-01: o servidor não cancela o trabalho quando o cliente desiste,
+   * então repetir uma leitura que estourou o prazo põe até três execuções em cima
+   * de um banco que já está lento.
+   */
+  it("t10: GET que estoura o tempo NÃO é repetido — a primeira execução segue no servidor", async () => {
     fetchMock.mockImplementation(abortaSempre());
 
-    await apiClient.get("/x", { timeoutMs: 5 }).catch(() => undefined);
+    const err = await apiClient.get("/x", { timeoutMs: 5 }).catch((e: unknown) => e);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((err as { name: string }).name).toBe("TimeoutError");
+  });
+
+  it("t10b: GET com erro de rede continua sendo repetido", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+
+    await apiClient.get("/x").catch(() => undefined);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([502, 503, 504])("t10c: GET com %i continua sendo repetido", async (status) => {
+    fetchMock.mockImplementation(async () => jsonResponse(status, { error: {} }));
+
+    await apiClient.get("/x").catch(() => undefined);
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
@@ -276,20 +298,16 @@ describe("apiClient", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("t13: leitura continua desistindo aos 10s — ela é repetida, prender a tela não paga", async () => {
+  it("t13: leitura desiste aos 10s, numa tentativa só", async () => {
     vi.useFakeTimers();
     fetchMock.mockImplementation(abortaSempre());
 
     const desfecho = vi.fn();
     void apiClient.get("/x").then(desfecho, desfecho);
 
-    // Aos 10,5s a primeira já estourou e a segunda tentativa começou.
     await vi.advanceTimersByTimeAsync(10_500);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-
-    await vi.advanceTimersByTimeAsync(30_000);
     expect(desfecho).toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
