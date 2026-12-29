@@ -452,11 +452,24 @@ export const wahaAdapter: ChannelAdapter = {
     sessionRef: string;
     url: string;
     hintMime?: string | null;
+    mensagem?: () => Promise<{ externalId: string; recipient: string } | null>;
   }): Promise<FetchedMedia> {
     // Devolve o objeto INTEIRO, sem remontar campo a campo: `FetchedMedia` é o
     // mesmo tipo dos dois lados, e reconstruí-lo faria a próxima adição de
     // campo sumir em silêncio aqui no meio.
-    return fetchWahaMedia(input.url, input.sessionRef, input.hintMime ?? null);
+    // 404 = o WAHA já não tem o arquivo (ele apaga o que baixou depois de um
+    // prazo). Repetir o mesmo endereço não resolve: pedir a mensagem com
+    // download faz o WAHA buscar o arquivo no WhatsApp outra vez.
+    return fetchWahaMedia(input.url, input.sessionRef, input.hintMime ?? null).catch(async (err: unknown) => {
+      if (!(err instanceof Error) || err.message !== "waha_media_404") throw err;
+      const client = getWahaClient();
+      const msg = client ? await input.mensagem?.() : null;
+      if (!client || !msg) throw err;
+      const { url, erro } = await client.baixarMidiaDaMensagem(input.sessionRef, msg.recipient, msg.externalId);
+      if (erro) throw new Error("waha_media_indisponivel");
+      if (!url) throw err;
+      return fetchWahaMedia(url, input.sessionRef, input.hintMime ?? null);
+    });
   },
 
   /**
