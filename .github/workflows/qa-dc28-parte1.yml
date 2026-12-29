@@ -1,0 +1,17 @@
+# DC-20261228-01: roda a fatia 1/8 que o CI pula quando o lint:channels para a parte 1. Ramo descartável.
+name: qa-dc28-parte1
+on:
+  push:
+    branches: ["deskcom/DC-20261228-01-qa-frontend-p1*"]
+permissions:
+  contents: read
+jobs:
+  parte1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar-node
+      - run: pnpm test:unit --project produto --shard=1/8
+      - if: always()
+        run: pnpm lint:role-rank
