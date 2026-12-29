@@ -1748,7 +1748,11 @@ jobs:
       # versão sem chave não mostra nem pede nada. Sem as variáveis, a ativa
       # pula; o cabeçalho dela tem a receita. Ela TEM de rodar antes do PR que
       # embute a chave, que também aposenta a dormente.
+      # qa-dc28-*: rodam no .github/workflows/qa-dc28.yml (DC-20261228-01).
       FORA_DO_CI: >-
+        qa-dc28-setores.spec.ts
+        qa-dc28-entrega.spec.ts
+        qa-dc28-servidor-lento.spec.ts
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
         jev-chave-real.spec.ts
