@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type { Conversation } from "@/lib/types/messaging";
+import { trocarTagsNaTela } from "@/lib/inbox/tags-na-tela";
 
 interface UpdateTagsArgs {
   conversation_id: string;
@@ -18,8 +19,13 @@ export function useUpdateConversationTags() {
         `/api/v1/conversations/${args.conversation_id}`,
         { tags: args.tags },
       ),
-    onError: (err) => {
+    onMutate: async (args: UpdateTagsArgs) => ({
+      desfazer: await trocarTagsNaTela(qc, { conversa: args.conversation_id }, args.tags),
+    }),
+    onError: (err, args, contexto) => {
+      contexto?.desfazer();
       qc.invalidateQueries({ queryKey: ["conversations"] });
+      qc.invalidateQueries({ queryKey: ["conversation", args.conversation_id] });
       showApiError(err);
     },
     onSuccess: (_data, args) => {

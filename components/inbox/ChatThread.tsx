@@ -374,12 +374,16 @@ export function ChatThread({
 
   if (q.isLoading) {
     return (
-      <div {...sinalDoCanal} className="space-y-3 p-4">
-        {[1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-12 w-2/3" />
-        ))}
+      // Altura do chat é curta no celular com faixas de alerta: quem encolhe são os
+      // esqueletos, para o aviso e o botão nunca ficarem atrás da caixa de digitar.
+      <div {...sinalDoCanal} className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4">
+        <div className="min-h-0 space-y-3 overflow-hidden">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-12 w-2/3" />
+          ))}
+        </div>
         {demorou === conversationId && (
-          <div role="status" className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
+          <div role="status" className="flex shrink-0 flex-col items-start gap-2 text-sm text-muted-foreground">
             <p>{t("As mensagens estão demorando para carregar.")}</p>
             <Button size="sm" variant="outline" onClick={() => {
               setTentativa((n) => n + 1);

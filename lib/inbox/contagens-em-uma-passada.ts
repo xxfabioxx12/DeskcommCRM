@@ -32,6 +32,9 @@ import { STATUS_ENCERRADOS_LISTA, preFiltroDoComando } from "@/lib/inbox/comando
 /** Nome da função no banco: um lugar só, para o teste poder procurá-lo. */
 export const FUNCAO_DAS_CONTAGENS = "fn_inbox_contagens";
 
+/** Pede à função o número da Fila só com quem já escreveu (9053), sem mudar a assinatura. */
+export const MARCA_SO_QUEM_ESCREVEU = "so_quem_escreveu";
+
 /** Tudo o que a rota decidiu — a função aplica, não reinterpreta. */
 export interface FiltrosDaPassada {
   organizacao: string;
@@ -101,7 +104,8 @@ export function parametrosDaPassada(filtros: FiltrosDaPassada): Record<string, u
     p_so_nao_lidas: filtros.soNaoLidas,
     p_usuario: filtros.usuario,
     p_participadas: [...filtros.participadas],
-    p_comandos: [...filtros.comandos],
+    // A marca vai só na lista; o pré-filtro continua saindo dos comandos de verdade.
+    p_comandos: [...filtros.comandos, MARCA_SO_QUEM_ESCREVEU],
     p_prefiltro: preFiltroDoComando(filtros.comandos) !== null,
     p_encerrados: [...STATUS_ENCERRADOS_LISTA],
     p_terminais: [...CONVERSATION_TERMINAL_STATUSES],

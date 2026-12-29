@@ -616,3 +616,11 @@ export function rotuloDaEspera(
     ...(locale ? { locale } : {}),
   })}`;
 }
+
+/**
+ * DC-20261228-01 (decisão do dono, 28/12): quem NUNCA escreveu não está esperando, e fica
+ * fora da aba Fila e do número dela. Campo calculado do banco: `last_inbound_at` preenchido
+ * OU alguma mensagem recebida (quem só reagiu não marca a coluna). Não muda
+ * `comando_da_conversa`, a distribuição nem a IA.
+ */
+export const CAMPO_CLIENTE_JA_ESCREVEU = "cliente_ja_escreveu";

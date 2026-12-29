@@ -20,7 +20,11 @@ import { registrarErroDaRota } from "@/lib/log/erro-da-rota";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 import { orgTemAutomatico } from "@/lib/ai/agents/org-tem-automatico";
-import { comandosDaFila, comPreFiltroDoComando } from "@/lib/inbox/comando-da-conversa";
+import {
+  CAMPO_CLIENTE_JA_ESCREVEU,
+  comandosDaFila,
+  comPreFiltroDoComando,
+} from "@/lib/inbox/comando-da-conversa";
 import {
   lerContagensEmUmaPassada,
   type PlacarDaPassada,
@@ -308,7 +312,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   // dispara o `from("conversations")` no momento em que é chamada, e a passada
   // única não pode pagar uma leitura de `conversations` que ninguém vai esperar.
   const consultaDaFila = () =>
-    comPreFiltroDoComando(countExact().in("comando_da_conversa", comandosFila), comandosFila);
+    comPreFiltroDoComando(countExact().in("comando_da_conversa", comandosFila), comandosFila)
+      .eq(CAMPO_CLIENTE_JA_ESCREVEU, true);
 
   /**
    * O crachá da Fila responde AQUI, com a consulta que ele já pagava — só ela.
@@ -531,10 +536,9 @@ export async function GET(req: NextRequest): Promise<Response> {
     // instalação de referência tem cinco).
     const contagensPorFila = await Promise.all(
       idsDasFilas.map(async (idDaFila) => {
-        const r = await countExact([...semOFiltroDaTela, ["sector_id", idDaFila] as const]).in(
-          "comando_da_conversa",
-          comandosDaFila(automaticoDaOrg),
-        );
+        const r = await countExact([...semOFiltroDaTela, ["sector_id", idDaFila] as const])
+          .in("comando_da_conversa", comandosDaFila(automaticoDaOrg))
+          .eq(CAMPO_CLIENTE_JA_ESCREVEU, true);
         // Falha de UMA fila não derruba a tela: a contagem dela sai zero, que é
         // menos ruim que o inbox inteiro sem número. O erro real já vai ao log da
         // consulta, do lado do supabase-js.

@@ -528,6 +528,8 @@ export const listConversationsQuerySchema = z.object({
       }
       return validos;
     }),
+  /** Só a aba Fila do Inbox manda: esconde quem nunca escreveu. Painel, integrações e MCP não mandam. */
+  so_quem_escreveu: z.boolean().optional(),
   /**
    * Esconde as conversas terminais (fechada/arquivada).
    *
