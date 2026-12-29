@@ -14,7 +14,10 @@ import { apiClient } from "@/lib/api/client";
  * uma leitura que não voltou seria a mesma mentira ao contrário, e quem consome
  * trata `undefined` como "não afirme nada".
  */
-export function useAutomaticoAtivo() {
+export function useAutomaticoAtivo(
+  /** O que a página já leu no servidor, da central ativa. */
+  inicial?: boolean,
+) {
   const podeConsultar = usePermission("ai.automatico.view");
   return useQuery({
     enabled: podeConsultar,
@@ -26,6 +29,7 @@ export function useAutomaticoAtivo() {
       return r.data.ativo;
     },
     staleTime: 5 * 60_000,
+    initialData: inicial,
     // Silencioso de propósito: é um rótulo, não uma operação. Um toast de erro
     // aqui interromperia o atendimento por causa de um adjetivo.
     retry: 1,

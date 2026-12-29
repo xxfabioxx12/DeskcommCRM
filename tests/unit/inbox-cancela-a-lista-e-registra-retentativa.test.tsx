@@ -231,8 +231,8 @@ describe("3. o retry conta que aconteceu, com o nome estável", () => {
   });
 });
 
-describe("4. o timeout da main continua igual", () => {
-  it("f) 10 s por tentativa, três tentativas; o retry de transporte também conta", async () => {
+describe("4. o prazo de leitura continua 10 s", () => {
+  it("f) 10 s e uma tentativa só: leitura que estourou o prazo não se repete", async () => {
     vi.useFakeTimers();
     fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
       const sinal = init?.signal;
@@ -246,14 +246,10 @@ describe("4. o timeout da main continua igual", () => {
     const pedido = apiClient.get("/api/v1/conversations?limit=50");
     const falha = expect(pedido).rejects.toMatchObject({ name: "TimeoutError" });
 
-    // 3 x 10 s mais os backoffs — mesmo orçamento de parede da `main`.
     await vi.advanceTimersByTimeAsync(60_000);
     await falha;
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(registros().map((l) => [l.tentativa, l.erro])).toEqual([
-      [2, "tempo_esgotado"],
-      [3, "tempo_esgotado"],
-    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(registros()).toEqual([]);
   });
 });

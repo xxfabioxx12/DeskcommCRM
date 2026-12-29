@@ -30,6 +30,8 @@ import {
   useRemoverParticipante,
 } from "@/hooks/inbox/useParticipantesDaConversa";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 /**
  * ATENDIMENTO CONJUNTO no cabeçalho (issue #2542, fatia 4).
@@ -251,7 +253,8 @@ export function ParticipantesDaConversa({ conversationId, podeConvidar, atendent
    */
   const mostraPresenca = lista.length > 0;
   const mostraConvite = modo === "completo" && podeConvidar && !somenteLeitura;
-  if (!mostraPresenca && !mostraConvite) return null;
+  const falhou = participantes.isError && !ehRecusaDeAcesso(participantes.error);
+  if (!mostraPresenca && !mostraConvite && !falhou) return null;
 
   async function removerColega(userId: string) {
     setErroRemocao(null);
@@ -264,6 +267,15 @@ export function ParticipantesDaConversa({ conversationId, podeConvidar, atendent
 
   return (
     <div className="flex min-w-0 items-center gap-1.5">
+      {falhou && (
+        <FalhaDoBloco
+          testid="falha-dos-participantes"
+          className="min-w-0 shrink flex-row flex-wrap items-center gap-2 py-1 [&>button]:mt-0 [&>button]:self-center"
+          mensagem={t("Não foi possível ver quem participa.")}
+          desatualizado={mostraPresenca}
+          onTentar={() => void participantes.refetch()}
+        />
+      )}
       {mostraPresenca && (
         <div
           className="flex items-center"

@@ -194,7 +194,8 @@ export function ContactTagsEditor(props: Props) {
                   onClick={() => remove(tag)}
                   disabled={pendente}
                   aria-label={`${t("Remover tag")} ${tag}`}
-                  className="rounded-sm hover:text-destructive"
+                  // Área de toque maior que o desenho (X de 10 px): DC-20261228-02.
+                  className="relative rounded-sm after:absolute after:-inset-x-2.5 after:-inset-y-2 after:content-[''] hover:text-destructive"
                 >
                   <X size={10} weight="bold" aria-hidden />
                 </button>
