@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
+import { tipoDeFalha } from "@/lib/api/retentativa";
 
 import type { Locale } from "date-fns";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -217,12 +218,33 @@ export function ChatThread({
     [falas, notes, cartoes],
   );
 
+  // Releitura que falha por servidor, rede ou tempo não apaga o que já está na
+  // tela. Recusa de acesso e sessão seguem escondendo o histórico.
+  const falhaPassageira =
+    q.isError && items.length > 0 &&
+    ["servidor", "tempo_esgotado", "sem_conexao"].includes(tipoDeFalha(q.error));
+  const falhaSemHistorico = q.isError && !falhaPassageira;
+
+  // Sem resposta em 4 s o esqueleto passa a dizer o que há e a oferecer saída.
+  const [demorou, setDemorou] = useState<string | null>(null);
+  // Cada "Tentar novamente" zera o relógio: o cancelar-e-pedir acontece sem o
+  // `isLoading` mudar na tela, e o aviso ficaria parado como se nada tivesse sido feito.
+  const [tentativa, setTentativa] = useState(0);
+  useEffect(() => {
+    if (!q.isLoading) return;
+    const relogio = setTimeout(() => setDemorou(conversationId), 4_000);
+    return () => {
+      clearTimeout(relogio);
+      setDemorou(null);
+    };
+  }, [q.isLoading, conversationId, tentativa]);
+
   const lastItem = items[items.length - 1];
   const lastMessage = [...items].reverse().find((item) => item.kind === "message");
   const latest = lastMessage?.kind === "message" ? lastMessage.data : null;
   const scroll = useThreadAutoScroll({
     conversationId,
-    ready: !!conversationId && !q.isLoading && !q.isError && items.length > 0,
+    ready: !!conversationId && !q.isLoading && !falhaSemHistorico && items.length > 0,
     itemCount: items.length,
     lastItemKey: lastItem ? `${lastItem.kind}:${lastItem.data.id}` : "",
     lastMessageId: latest?.id ?? "",
@@ -352,15 +374,30 @@ export function ChatThread({
 
   if (q.isLoading) {
     return (
-      <div {...sinalDoCanal} className="space-y-3 p-4">
-        {[1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-12 w-2/3" />
-        ))}
+      // Altura do chat é curta no celular com faixas de alerta: quem encolhe são os
+      // esqueletos, para o aviso e o botão nunca ficarem atrás da caixa de digitar.
+      <div {...sinalDoCanal} className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4">
+        <div className="min-h-0 space-y-3 overflow-hidden">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-12 w-2/3" />
+          ))}
+        </div>
+        {demorou === conversationId && (
+          <div role="status" className="flex shrink-0 flex-col items-start gap-2 text-sm text-muted-foreground">
+            <p>{t("As mensagens estão demorando para carregar.")}</p>
+            <Button size="sm" variant="outline" onClick={() => {
+              setTentativa((n) => n + 1);
+              void q.recomecar();
+            }}>
+              {t("Tentar novamente")}
+            </Button>
+          </div>
+        )}
       </div>
     );
   }
 
-  if (q.isError) {
+  if (falhaSemHistorico) {
     return (
       <div
         {...sinalDoCanal}
@@ -397,6 +434,14 @@ export function ChatThread({
 
   return (
     <div {...sinalDoCanal} className="relative flex h-full min-h-0 min-w-0 flex-col">
+      {falhaPassageira && (
+        <div role="status" className="flex items-center justify-between gap-2 border-b border-border bg-surface-elevated px-4 py-1 text-xs text-muted-foreground">
+          <p>{t("Erro ao carregar mensagens.")}</p>
+          <Button size="sm" variant="outline" onClick={() => q.refetch()}>
+            {t("Tentar novamente")}
+          </Button>
+        </div>
+      )}
       {termo && (
         <div className="px-4 py-1 text-xs text-muted-foreground" role="status">
           {t("Resultados nas mensagens carregadas")}: {resultados.size}
