@@ -1,6 +1,6 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: Áudio e foto que o canal já tinha apagado são pedidos de novo
+titulo: Em número que guarda o histórico, mídia já apagada é pedida de novo
 ---
-Quando o download demorava, o canal por QR já não tinha mais o arquivo e a mensagem ficava sem o áudio ou a foto. Agora o CRM pede a mídia da mensagem outra vez.
+Rede de segurança para áudio e foto que demoraram a ser baixados. Vale só para o número por QR com "Guardar o histórico" ligado; nos outros nada muda no que chega.

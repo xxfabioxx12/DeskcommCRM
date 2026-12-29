@@ -143,7 +143,7 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
     // presença do método.
     const { data: sessao, error: sessionErr } = await admin
       .from("channel_sessions")
-      .select(`provider, ${CHANNEL_SESSION_REF_COLUMNS}`)
+      .select(`provider, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`)
       .eq("organization_id", msg.organization_id)
       .eq("id", msg.channel_session_id)
       .maybeSingle();
@@ -187,18 +187,26 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
       sessionRef,
       url: msg.media_url,
       hintMime: msg.media_mime,
-      mensagem: () => mensagemNoCanal(admin, adapter, msg),
+      // Só a conexão que guarda o histórico consegue entregar a mensagem de novo.
+      mensagem: async () =>
+        (sessao?.metadata as { guardar_historico?: unknown } | null)?.guardar_historico === true
+          ? mensagemNoCanal(admin, adapter, msg)
+          : "sem_historico",
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    if (isLastAttempt) {
+    // `semVolta`: o canal já disse que tentar de novo não traz o arquivo.
+    const semVolta = (err as { semVolta?: unknown } | null)?.semVolta === true;
+    if (isLastAttempt || semVolta) {
       logger.error("[media-persist] download failed permanently", { message_id: msg.id, detail });
       await markStatus("failed", {}, {
         status: "failed",
-        motivo: `não consegui baixar a mídia em todas as tentativas: ${detail}`,
+        motivo: semVolta
+          ? `o canal não tem mais o arquivo e não consegue pedir de novo: ${detail}`
+          : `não consegui baixar a mídia em todas as tentativas: ${detail}`,
       });
     }
-    return { consumer_key, status: "error", detail };
+    return { consumer_key, status: "error", detail, ...(semVolta ? { permanent: true } : {}) };
   }
 
   const mime = tipoCanonico(media.mime);
