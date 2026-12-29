@@ -54,6 +54,8 @@ interface MessageMediaRow {
   metadata: Record<string, unknown> | null;
   direction: string | null;
   sent_via: string | null;
+  contact_id: string | null;
+  external_id: string | null;
 }
 
 export async function persistMessageMedia(row: EventRow): Promise<HandlerResult> {
@@ -68,7 +70,7 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
     // Sem a coluna, o worker não tem como pedir o adapter e voltaria a
     // depender de uma função fixa de um canal só.
     .select(
-      "id, organization_id, conversation_id, channel_session_id, type, media_url, media_mime, media_storage_path, metadata, direction, sent_via",
+      "id, organization_id, conversation_id, channel_session_id, contact_id, external_id, type, media_url, media_mime, media_storage_path, metadata, direction, sent_via",
     )
     .eq("id", messageId)
     .eq("organization_id", row.organization_id)
@@ -141,7 +143,7 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
     // presença do método.
     const { data: sessao, error: sessionErr } = await admin
       .from("channel_sessions")
-      .select(`provider, ${CHANNEL_SESSION_REF_COLUMNS}`)
+      .select(`provider, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`)
       .eq("organization_id", msg.organization_id)
       .eq("id", msg.channel_session_id)
       .maybeSingle();
@@ -185,17 +187,26 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
       sessionRef,
       url: msg.media_url,
       hintMime: msg.media_mime,
+      // Só a conexão que guarda o histórico consegue entregar a mensagem de novo.
+      mensagem: async () =>
+        (sessao?.metadata as { guardar_historico?: unknown } | null)?.guardar_historico === true
+          ? mensagemNoCanal(admin, adapter, msg)
+          : "sem_historico",
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    if (isLastAttempt) {
+    // `semVolta`: o canal já disse que tentar de novo não traz o arquivo.
+    const semVolta = (err as { semVolta?: unknown } | null)?.semVolta === true;
+    if (isLastAttempt || semVolta) {
       logger.error("[media-persist] download failed permanently", { message_id: msg.id, detail });
       await markStatus("failed", {}, {
         status: "failed",
-        motivo: `não consegui baixar a mídia em todas as tentativas: ${detail}`,
+        motivo: semVolta
+          ? `o canal não tem mais o arquivo e não consegue pedir de novo: ${detail}`
+          : `não consegui baixar a mídia em todas as tentativas: ${detail}`,
       });
     }
-    return { consumer_key, status: "error", detail };
+    return { consumer_key, status: "error", detail, ...(semVolta ? { permanent: true } : {}) };
   }
 
   const mime = tipoCanonico(media.mime);
@@ -322,6 +333,41 @@ export async function persistMessageMedia(row: EventRow): Promise<HandlerResult>
   }
 
   return { consumer_key, status: "ok" };
+}
+
+/**
+ * De qual mensagem, em qual conversa, para o canal pedir a mídia de novo.
+ * `null` (ou leitura que falhou) deixa valer o erro do download.
+ */
+async function mensagemNoCanal(
+  admin: ReturnType<typeof createAdminClient>,
+  adapter: ReturnType<typeof getAdapter>,
+  msg: MessageMediaRow,
+): Promise<{ externalId: string; recipient: string } | null> {
+  if (!msg.external_id || !msg.contact_id) return null;
+  const [{ data: conversa }, { data: contato }] = await Promise.all([
+    admin
+      .from("conversations")
+      .select("is_group, group_chat_id")
+      .eq("id", msg.conversation_id)
+      .eq("organization_id", msg.organization_id)
+      .maybeSingle(),
+    admin
+      .from("contacts")
+      .select("phone_number, wa_identity, wa_lid")
+      .eq("id", msg.contact_id)
+      .eq("organization_id", msg.organization_id)
+      .maybeSingle(),
+  ]);
+  if (!conversa || !contato) return null;
+  const recipient = adapter.resolveRecipient({
+    isGroup: conversa.is_group,
+    groupChatId: conversa.group_chat_id,
+    phoneNumber: contato.phone_number,
+    waIdentity: contato.wa_identity,
+    waLid: contato.wa_lid,
+  });
+  return recipient ? { externalId: msg.external_id, recipient } : null;
 }
 
 /** A empresa NÃO tem quem leia a descrição? Knob desligado ou dúvida = tem (deriva). */

@@ -152,6 +152,9 @@ function lidasNesteChat(ids: readonly string[] | undefined, to: string): string[
   return ficam.length > 0 ? ficam : undefined;
 }
 
+const TETO_DO_NOVO_PEDIDO_MS = 8_000;
+const TETO_DO_SEGUNDO_DOWNLOAD_MS = 10_000;
+
 export const wahaAdapter: ChannelAdapter = {
   provider: "waha",
 
@@ -452,11 +455,33 @@ export const wahaAdapter: ChannelAdapter = {
     sessionRef: string;
     url: string;
     hintMime?: string | null;
+    mensagem?: () => Promise<{ externalId: string; recipient: string } | "sem_historico" | null>;
   }): Promise<FetchedMedia> {
     // Devolve o objeto INTEIRO, sem remontar campo a campo: `FetchedMedia` é o
     // mesmo tipo dos dois lados, e reconstruí-lo faria a próxima adição de
     // campo sumir em silêncio aqui no meio.
-    return fetchWahaMedia(input.url, input.sessionRef, input.hintMime ?? null);
+    // 404 = o WAHA já não tem o arquivo (ele apaga o que baixou depois de um
+    // prazo). Pedir a mensagem com download faz o WAHA buscar o arquivo outra
+    // vez, mas ele lê a mensagem do histórico guardado: sem essa opção na
+    // conexão não há como, e nenhuma nova tentativa muda isso (`semVolta`).
+    // Os limites são curtos porque o dreno espera este download terminar.
+    return fetchWahaMedia(input.url, input.sessionRef, input.hintMime ?? null).catch(async (err: unknown) => {
+      if (!(err instanceof Error) || err.message !== "waha_media_404") throw err;
+      const client = getWahaClient();
+      const msg = client ? await input.mensagem?.() : null;
+      const semVolta = () => Object.assign(err, { semVolta: true });
+      if (msg === "sem_historico") throw semVolta();
+      if (!client || !msg) throw err;
+      // Falha no pedido não troca o motivo registrado: continua sendo o 404.
+      const { url, erro } = await client
+        .baixarMidiaDaMensagem(input.sessionRef, msg.recipient, msg.externalId, { tetoMs: TETO_DO_NOVO_PEDIDO_MS })
+        .catch((falha: unknown) => {
+          throw falha instanceof Error && falha.message === "waha_media_400" ? semVolta() : err;
+        });
+      if (erro) throw new Error("waha_media_indisponivel");
+      if (!url) throw err;
+      return fetchWahaMedia(url, input.sessionRef, input.hintMime ?? null, TETO_DO_SEGUNDO_DOWNLOAD_MS);
+    });
   },
 
   /**

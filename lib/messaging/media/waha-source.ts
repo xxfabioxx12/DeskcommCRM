@@ -43,6 +43,7 @@ export async function fetchWahaMedia(
   /** Nome da sessão do canal dono da mensagem (`sessionRef` do adapter). */
   sessao: string,
   hintMime?: string | null,
+  tetoMs: number = FETCH_TIMEOUT_MS,
 ): Promise<FetchedMedia> {
   const base = process.env.WAHA_API_BASE_URL?.replace(/\/+$/, "");
   const caminho = caminhoDoArquivo(mediaUrl, sessao);
@@ -53,7 +54,7 @@ export async function fetchWahaMedia(
     headers: apiKey ? { "X-Api-Key": apiKey } : {},
     // O WAHA entrega o arquivo direto; um 3xx cai no `!res.ok` abaixo.
     redirect: "manual",
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    signal: AbortSignal.timeout(tetoMs),
   });
   if (!res.ok) throw new Error(`waha_media_${res.status}`);
 

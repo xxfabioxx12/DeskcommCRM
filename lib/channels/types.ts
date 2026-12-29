@@ -865,6 +865,13 @@ export interface ChannelAdapter {
     url: string;
     /** Mime declarado no webhook, quando houve. Dica, não verdade. */
     hintMime?: string | null;
+    /**
+     * De qual mensagem é a mídia, para o canal que sabe pedi-la de novo quando o
+     * endereço anunciado já não serve. É função: só custa leitura ao banco
+     * quando o download falha. `recipient` é o de `resolveRecipient`.
+     * `"sem_historico"` = a conexão não guarda as mensagens: não há o que pedir.
+     */
+    mensagem?: () => Promise<{ externalId: string; recipient: string } | "sem_historico" | null>;
   }): Promise<FetchedMedia>;
 
   sendTemplate?(input: ChannelTenantScope & {

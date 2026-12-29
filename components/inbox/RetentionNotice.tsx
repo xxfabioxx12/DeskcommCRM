@@ -7,6 +7,8 @@ import { ArrowsClockwise, Scales, ShieldCheck, UsersThree } from "@/lib/ui/icons
 import { retentionCopy, type RetentionKind } from "@/lib/inbox/retention-copy";
 import { useRetention } from "@/hooks/inbox/useRetention";
 import { cn } from "@/lib/utils";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 const KIND_ICON: Record<RetentionKind, typeof ShieldCheck> = {
   protection: ShieldCheck,
@@ -32,9 +34,19 @@ const KIND_CLASS: Record<RetentionKind, string> = {
 export function RetentionNotice({ conversationId }: { conversationId: string }) {
   const localeDaData = useLocaleDeData();
   const t = useT();
-  const { data } = useRetention(conversationId);
+  const { data, isError, error, refetch } = useRetention(conversationId);
   const latest = data?.retentions[0];
-  if (!latest || !data) return null;
+  if (isError && ehRecusaDeAcesso(error)) return null;
+  const aviso = isError ? (
+    <FalhaDoBloco
+      testid="falha-da-retencao"
+      className="mx-4 my-1"
+      mensagem={t("Não foi possível conferir se há resposta do assistente retida.")}
+      desatualizado={Boolean(latest)}
+      onTentar={() => void refetch()}
+    />
+  ) : null;
+  if (!latest || !data) return aviso;
 
   const copy = retentionCopy(latest.vetoed_code, data.context, t);
   const Icon = KIND_ICON[copy.kind];
@@ -44,6 +56,8 @@ export function RetentionNotice({ conversationId }: { conversationId: string }) 
   });
 
   return (
+    <>
+    {aviso}
     <div
       data-testid="retention-notice"
       className={cn("flex items-start gap-2.5 border-t px-4 py-2.5 text-xs", KIND_CLASS[copy.kind])}
@@ -57,5 +71,6 @@ export function RetentionNotice({ conversationId }: { conversationId: string }) 
         <p className="mt-0.5 opacity-90">{copy.description}</p>
       </div>
     </div>
+    </>
   );
 }

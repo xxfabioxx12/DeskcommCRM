@@ -179,6 +179,27 @@ describe("ParticipantesDaConversa — a lista no cabeçalho", () => {
   });
 });
 
+// DC-20261228-01: a 375 px o aviso ficava antes de Transferir e Concluir e os tirava da tela.
+describe("ParticipantesDaConversa — lugar do aviso no celular", () => {
+  it("só vai para o fim da barra quando a leitura falhou", async () => {
+    estado.participantes = [participar("u2")];
+    const { container, unmount } = renderTela(false);
+    await screen.findByTestId("participantes-do-atendimento");
+    expect(container.firstElementChild).not.toHaveClass("max-md:order-last");
+    unmount();
+
+    const dubleDoGet = vi.mocked(apiClient.get).getMockImplementation()!;
+    vi.mocked(apiClient.get).mockRejectedValue(new Error("sem resposta"));
+    try {
+      const falhou = renderTela(false);
+      await screen.findByTestId("falha-dos-participantes");
+      expect(falhou.container.firstElementChild).toHaveClass("max-md:order-last");
+    } finally {
+      vi.mocked(apiClient.get).mockImplementation(dubleDoGet);
+    }
+  });
+});
+
 describe("ParticipantesDaConversa — remoção e saída", () => {
   it("o responsável remove pela tela e o avatar sai após reler o servidor", async () => {
     estado.participantes = [participar("u2")];

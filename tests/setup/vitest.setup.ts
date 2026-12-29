@@ -233,6 +233,7 @@ vi.mock("@/lib/inbox/recorte-do-setor", async (original) => ({
   bloqueadosDaTela: async () => [],
   bloqueadosDoAtendente: async () => [],
   filtroDoSetorPara: async () => null,
+  recorteDoSetorPara: async () => ({ bloqueados: [], filtro: null }),
   filtroDoSetorEstrito: async () => null,
   idsDoSetorEscolhido: async () => null,
   usuariosForaDaConversa: async () => [],

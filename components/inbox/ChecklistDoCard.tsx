@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Separator } from "@/components/ui/separator";
 import { useT } from "@/hooks/i18n/useT";
 import type { ChecklistDoNegocio, ItemDoChecklist } from "@/lib/tarefas/checklist";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 interface Props {
   /** O negócio ATIVO do card. Sem ele não há checklist — e a seção não desenha. */
@@ -37,7 +39,7 @@ export function ChecklistDoCard({ leadId, podeEditar }: Props) {
   return (
     <>
       <Separator />
-      <SecaoDoChecklist leadId={leadId} podeEditar={podeEditar} />
+      <SecaoDoChecklist key={leadId} leadId={leadId} podeEditar={podeEditar} />
     </>
   );
 }
@@ -47,20 +49,25 @@ function SecaoDoChecklist({ leadId, podeEditar }: { leadId: string; podeEditar: 
   const [checklist, setChecklist] = useState<ChecklistDoNegocio | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [falhou, setFalhou] = useState(false);
+  const [recusado, setRecusado] = useState(false);
   const [salvando, setSalvando] = useState<string | null>(null);
 
   const carregar = useCallback(
     async (signal?: AbortSignal) => {
       try {
         const res = await fetch(`/api/v1/leads/${leadId}/checklist`, { signal });
-        if (!res.ok) throw new Error(String(res.status));
+        if (!res.ok) throw Object.assign(new Error(String(res.status)), { status: res.status });
         const corpo = (await res.json()) as { data?: { checklist?: ChecklistDoNegocio | null } };
         setChecklist(corpo.data?.checklist ?? null);
         setFalhou(false);
+        setRecusado(false);
       } catch (err) {
         if ((err as { name?: string }).name === "AbortError") return;
         setFalhou(true);
-        setChecklist(null);
+        // Falha passageira mantém o que estava na tela (é deste mesmo card).
+        const recusa = ehRecusaDeAcesso(err);
+        setRecusado(recusa);
+        if (recusa) setChecklist(null);
       } finally {
         setCarregando(false);
       }
@@ -129,7 +136,19 @@ function SecaoDoChecklist({ leadId, podeEditar }: { leadId: string; podeEditar: 
         </div>
       ) : null}
 
-      {falhou ? (
+      {falhou && !recusado && (
+        <FalhaDoBloco
+          testid="falha-do-checklist"
+          className="mb-2"
+          mensagem={t("Não foi possível carregar o checklist.")}
+          desatualizado={Boolean(checklist)}
+          onTentar={() => {
+            setCarregando(true);
+            void carregar();
+          }}
+        />
+      )}
+      {falhou && recusado ? (
         <p className="text-xs text-destructive">{t("Não foi possível carregar o checklist.")}</p>
       ) : carregando ? (
         <p className="text-xs text-muted-foreground">{t("Carregando…")}</p>

@@ -43,8 +43,8 @@ import type { ConversationsFilters } from "@/hooks/inbox/useConversationsRealtim
  *
  * ─── O que este arquivo trava ──────────────────────────────────────────────
  *
- *   1. duas falhas e a terceira responde → o dado chega à lista;
- *   2. três falhas → a tela diz QUE falha foi (tempo esgotado), nunca "sem
+ *   1. duas falhas de REDE e a terceira responde → o dado chega à lista;
+ *   2. tempo esgotado (uma tentativa só, DC-20261228-01) → a tela diz QUE falha foi (tempo esgotado), nunca "sem
  *      conversas", e oferece tentar de novo;
  *   3. 400 → NENHUMA repetição, e a tela trata como pedido recusado;
  *   4. leitura insiste em 502/504; escrita só repete onde o servidor diz que
@@ -91,9 +91,9 @@ const PRAZO = { timeoutMs: 10 };
 describe("1. duas falhas e a terceira responde — a tela mostra o dado", () => {
   it("o cliente HTTP insiste e devolve a lista; a lista renderiza a conversa", async () => {
     let tentativa = 0;
-    fetchMock.mockImplementation((_url: string, init: { signal: AbortSignal }) => {
+    fetchMock.mockImplementation((_url: string, _init: { signal: AbortSignal }) => {
       tentativa += 1;
-      if (tentativa <= 2) return fetchQueEstoura(init);
+      if (tentativa <= 2) return Promise.reject(new TypeError("fetch failed"));
       return Promise.resolve(
         jsonResponse(200, {
           data: [{ id: "conv-1", status: "open", last_message_at: "2026-11-12T12:00:00Z" }],
@@ -120,7 +120,7 @@ describe("1. duas falhas e a terceira responde — a tela mostra o dado", () => 
   });
 });
 
-describe("2. três falhas seguidas — falha visível, nunca lista vazia", () => {
+describe("2. tempo esgotado — falha visível, nunca lista vazia", () => {
   it("diz que o tempo esgotou, avisa que os dados estão salvos e oferece tentar de novo", async () => {
     fetchMock.mockImplementation((_url: string, init: { signal: AbortSignal }) =>
       fetchQueEstoura(init),
@@ -130,8 +130,8 @@ describe("2. três falhas seguidas — falha visível, nunca lista vazia", () =>
       .get("/api/v1/conversations?limit=50", PRAZO)
       .catch((e: unknown) => e);
 
-    // A escada gastou as três tentativas e desistiu.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Estourou o prazo: não empilha outra consulta no servidor.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((erro as { name?: string }).name).toBe("TimeoutError");
 
     montarLista({ isError: true, error: erro });
