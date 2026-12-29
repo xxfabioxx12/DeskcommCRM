@@ -136,6 +136,8 @@ function linha(id: string, awaitingSince: string, lastInboundAt: string) {
     // casar com as linhas da fixture (cenário sem pessoal).
     contato_pessoal: false,
     contato_dono_pessoal: null,
+    // Campo calculado da Fila (DC-20261228-01).
+    cliente_ja_escreveu: true,
     awaiting_since: awaitingSince,
     last_inbound_at: lastInboundAt,
     last_message_at: lastInboundAt,
@@ -192,7 +194,7 @@ describe("as três pontas da espera concordam (issue #990)", () => {
     // em 1º — inclusive no texto, que é o mais antigo dos três relógios.
   });
 
-  it("quem nunca recebeu mensagem do cliente: última posição, sem inventar espera", async () => {
+  it("sem data de espera (cliente só reagiu): última posição, sem inventar espera", async () => {
     const client = fakeSupabase([
       { ...linha("conv-sem-mensagem", T("10:00"), T("10:00")), awaiting_since: null },
       linha("conv-b", T("10:05"), T("10:05")),

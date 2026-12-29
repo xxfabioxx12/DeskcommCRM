@@ -171,6 +171,13 @@ export function sinalDeTrabalhoDoLacoDeEventLog(): SinalDeTrabalhoDeEventLog {
   return sinalDeProducao;
 }
 
+/** O laço da transcrição dorme à parte: um sinal guarda uma soneca por vez. */
+let sinalDaDerivacao = criarSinalDeTrabalho();
+
+export function sinalDeTrabalhoDoLacoDeDerivacao(): SinalDeTrabalhoDeEventLog {
+  return sinalDaDerivacao;
+}
+
 /**
  * O acordar, para quem está do outro módulo. Nunca lança: quem perdeu um
  * `acordar()` paga uma soneca a mais, e isso não é motivo para derrubar um tick
@@ -178,9 +185,11 @@ export function sinalDeTrabalhoDoLacoDeEventLog(): SinalDeTrabalhoDeEventLog {
  */
 export function acordarLacoDeEventLog(): void {
   sinalDeProducao.acordar();
+  sinalDaDerivacao.acordar();
 }
 
 /** Só para teste: um sinal novo, sem pedido, sem corte e sem soneca em curso. */
 export function _reiniciarSinalDeTrabalho(): void {
   sinalDeProducao = criarSinalDeTrabalho();
+  sinalDaDerivacao = criarSinalDeTrabalho();
 }

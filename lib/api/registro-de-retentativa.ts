@@ -5,7 +5,7 @@ import { logger } from "@/lib/logger";
  *
  * ─── O que faltava ──────────────────────────────────────────────────────────
  *
- * O cliente repete 429/502/503/504 e as falhas de transporte até três vezes,
+ * O cliente repete 429/502/503/504 e erro de rede até três vezes (tempo esgotado, não),
  * com espera crescente — e não deixava rastro nenhum disso. Quando o Inbox
  * demorava, o único jeito de saber se o atraso era UMA requisição lenta ou três
  * tentativas em série era ler o código e cronometrar a tela. Diagnóstico de

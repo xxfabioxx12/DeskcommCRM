@@ -168,7 +168,7 @@ interface ListResponse {
  * CONTATOS da busca (#6569): os dois pedidos montam a URL pela MESMA régua, e
  * um filtro novo não pode chegar a um e faltar no outro.
  */
-async function lerPaginaDaLista(
+export async function lerPaginaDaLista(
   filters: ConversationsFilters,
   pageParam: string | undefined,
   signal: AbortSignal,
@@ -186,6 +186,8 @@ async function lerPaginaDaLista(
   if (filters.comando && filters.comando.length > 0) {
     qs.set("comando", filters.comando.join(","));
   }
+  // A aba Fila e o "Sem dono" do Inbox simples: só quem já escreveu.
+  if (filters.comando?.includes("aguardando")) qs.set("so_quem_escreveu", "true");
   if (filters.ordem_fila) qs.set("ordem_fila", filters.ordem_fila);
   if (filters.exclude_finished) qs.set("exclude_finished", "true");
   if (filters.exclude_archived) qs.set("exclude_archived", "true");

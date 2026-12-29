@@ -53,12 +53,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Logger } from '@/lib/agent-engine/obs/logger';
 import { sincronizarAvisoDoLacoDeEventLog } from '@/lib/event-log/aviso-do-laco';
 import {
+  sinalDeTrabalhoDoLacoDeDerivacao,
   sinalDeTrabalhoDoLacoDeEventLog,
   type SinalDeTrabalhoDeEventLog,
 } from '@/lib/event-log/sinal-de-trabalho';
 // `import type` e nunca import de valor: em runtime esta linha desaparece, e é
 // isso que mantém a cadeia que termina em `@/lib/env` fora do boot do worker.
-import type { DrainSummary } from '@/lib/event-log/drain';
+import type { DrainSummary, FaixaDoDreno } from '@/lib/event-log/drain';
 
 export interface EventLogDrainKnobs {
   /** Espera entre ticks que FIZERAM trabalho. */
@@ -85,7 +86,7 @@ export interface EventLogDrainKnobs {
 // `carregarDepsDoLaco` é o que mantém as duas honestas — divergiu, o typecheck acusa.
 type DrainFn = (
   admin: SupabaseClient,
-  opts?: { limit?: number; varrerPresos?: boolean },
+  opts?: { limit?: number; varrerPresos?: boolean; faixa?: FaixaDoDreno },
 ) => Promise<DrainSummary>;
 
 interface Deps {
@@ -100,6 +101,8 @@ interface Deps {
  */
 export interface DepsDoLaco {
   sinal?: SinalDeTrabalhoDeEventLog;
+  faixa?: FaixaDoDreno;
+  deps?: Deps;
 }
 
 /**
@@ -294,10 +297,12 @@ export async function runEventLogDrainLoop(
   signal: AbortSignal,
   opts: DepsDoLaco = {},
 ): Promise<void> {
-  const deps = await carregarDepsDoLaco(log);
+  const deps = opts.deps ?? (await carregarDepsDoLaco(log));
   if (!deps) return;
 
-  const sinal = opts.sinal ?? sinalDeTrabalhoDoLacoDeEventLog();
+  const sinal =
+    opts.sinal ??
+    (opts.faixa === 'derivacao' ? sinalDeTrabalhoDoLacoDeDerivacao() : sinalDeTrabalhoDoLacoDeEventLog());
 
   // O contador e o relógio moram AQUI, não na regra: `proximaEspera` continua
   // pura e é o laço quem sabe quantas voltas ociosas já passaram.
@@ -332,11 +337,14 @@ export async function runEventLogDrainLoop(
       const resumo = await deps.drainEventLog(deps.admin, {
         limit: knobs.batchSize,
         varrerPresos,
+        ...(opts.faixa ? { faixa: opts.faixa } : {}),
       });
       espera = proximaEspera(resumo, knobs, rodadasOciosas);
       rodadasOciosas = proximaRodadaOciosa(resumo, rodadasOciosas);
       if (resumo.done + resumo.retried + resumo.failed + resumo.dead > 0) {
         log.info('event-log drain: tick', { ...resumo });
+        // Um download concluído cria o pedido de transcrição: acorda quem o trata.
+        if (opts.faixa === 'geral') sinalDeTrabalhoDoLacoDeDerivacao().acordar();
       }
     } catch (err) {
       log.error('event-log drain: tick falhou', {
@@ -347,4 +355,17 @@ export async function runEventLogDrainLoop(
     }
     await sinal.dormir(espera, signal);
   }
+}
+
+/** Os dois laços do worker: a transcrição não segura o resto da fila. */
+export async function runEventLogDrainLoops(
+  knobs: EventLogDrainKnobs,
+  log: Logger,
+  signal: AbortSignal,
+): Promise<void> {
+  const deps = await carregarDepsDoLaco(log);
+  if (!deps) return;
+  await Promise.all(
+    (['geral', 'derivacao'] as const).map((faixa) => runEventLogDrainLoop(knobs, log, signal, { faixa, deps })),
+  );
 }

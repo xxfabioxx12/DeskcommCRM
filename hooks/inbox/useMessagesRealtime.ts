@@ -176,5 +176,13 @@ export function useMessagesRealtime(
     enabled: !!conversationId,
   });
 
-  return { ...query, realtimeStatus, seguranca };
+  // Primeira leitura presa: `refetch` sozinho se junta ao pedido em voo, então
+  // o "Tentar novamente" cancela antes de pedir de novo.
+  const { refetch } = query;
+  const recomecar = useCallback(async () => {
+    await qc.cancelQueries({ queryKey });
+    await refetch();
+  }, [qc, queryKey, refetch]);
+
+  return { ...query, realtimeStatus, seguranca, recomecar };
 }

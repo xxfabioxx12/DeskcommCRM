@@ -13,6 +13,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { registrarErroDaRota } from "@/lib/log/erro-da-rota";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { extractBearer } from "@/lib/mcp/auth";
 import { moduloSemContato, redigirContatoParaModulo } from "@/lib/modulo/redigir-contato";
@@ -27,6 +28,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
+  const inicio = Date.now();
 
   // Token de integração (Spec 33, R2): o handler abaixo já filtra
   // `organization_id` em toda consulta e é o mesmo que as tools MCP usam.
@@ -48,6 +50,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       authz.idioma,
       req,
       requestId,
+      inicio,
       authz,
     );
   }
@@ -78,6 +81,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     authUser?.idioma,
     req,
     requestId,
+    inicio,
   );
 }
 
@@ -88,6 +92,7 @@ async function responderLista(
   idioma: Idioma | undefined,
   req: NextRequest,
   requestId: string,
+  inicio: number,
   /** Só no caminho do token: diz se é módulo e se ele pode ver contato (Spec 33, F3). */
   quemChama?: { actor: { type: string }; contatoVisivel?: boolean },
 ): Promise<Response> {
@@ -125,6 +130,7 @@ async function responderLista(
     // Agora `tests/unit/rota-le-todo-filtro-do-schema.test.ts` reprova o próximo
     // esquecimento, em vez de este comentário pedir atenção.
     comando: url.searchParams.get("comando") ?? undefined,
+    so_quem_escreveu: url.searchParams.get("so_quem_escreveu") === "true" ? true : undefined,
     // O `tag` era o único param que o schema aceitava, o hook serializava e o
     // handler implementava — e que esta linha não lia. A cadeia rompia AQUI, no
     // meio: `InboxFilters` mostra o select "Filtrar por tag" sempre que a org tem
@@ -201,8 +207,10 @@ async function responderLista(
     });
   } catch (err) {
     if (err instanceof ApiError) {
+      if (err.status >= 500) registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations", requestId, inicio, status: err.status }, err);
       return fail(err.code, err.message, err.status, { requestId });
     }
+    registrarErroDaRota({ metodo: "GET", rota: "/api/v1/conversations", requestId, inicio }, err as Error);
     throw err;
   }
 }

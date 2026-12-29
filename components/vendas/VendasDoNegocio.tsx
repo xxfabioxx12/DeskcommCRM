@@ -27,6 +27,8 @@ import { Plus, Trash } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
 import { RegistrarVendaDialog } from "./RegistrarVendaDialog";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 interface Props {
   leadId: string;
@@ -50,7 +52,7 @@ export function VendasDoNegocio({
 }: Props) {
   const t = useT();
   const tagDeIdioma = useTagDeIdioma();
-  const { data: vendas, isLoading, isError } = useVendasDoNegocio(leadId);
+  const { data: vendas, isLoading, isError, error, refetch } = useVendasDoNegocio(leadId);
   const apagar = useApagarVenda();
   const [aberto, setAberto] = useState(false);
 
@@ -75,11 +77,19 @@ export function VendasDoNegocio({
         </Button>
       )}
 
+      {isError && !ehRecusaDeAcesso(error) && (
+        <FalhaDoBloco
+          testid="falha-das-vendas"
+          mensagem={t("Não foi possível carregar as vendas.")}
+          desatualizado={Array.isArray(vendas) && vendas.length > 0}
+          onTentar={() => void refetch()}
+        />
+      )}
       {isLoading ? (
         <p className={cn(texto, "text-text-muted")}>{t("Carregando…")}</p>
-      ) : isError ? (
+      ) : isError && ehRecusaDeAcesso(error) ? (
         <p className={cn(texto, "text-destructive")}>{t("Não foi possível carregar as vendas.")}</p>
-      ) : lista.length === 0 ? (
+      ) : isError && lista.length === 0 ? null : lista.length === 0 ? (
         <p className={cn(texto, "text-text-muted")}>{t("Nenhuma venda registrada neste negócio.")}</p>
       ) : (
         <>

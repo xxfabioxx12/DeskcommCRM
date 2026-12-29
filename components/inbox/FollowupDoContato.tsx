@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,8 @@ import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { rotuloDoStatus, tomDoStatus } from "@/lib/followup/eventos-legiveis";
 import { statusCancelavel } from "@/lib/followup/vocabulario";
+import { FalhaDoBloco } from "@/components/feedback/FalhaDoBloco";
+import { ehRecusaDeAcesso } from "@/lib/api/recusa-de-acesso";
 
 /**
  * O enrollment vivo, como `ENROLLMENT_LIST_COLUMNS` o devolve.
@@ -120,7 +122,9 @@ export function FollowupDoContato({
    */
   const [podeInscrever, setPodeInscrever] = useState(false);
   const [fluxos, setFluxos] = useState<FlowRow[] | null>(null);
-  const [erro, setErro] = useState(false);
+  const [erro, setErro] = useState<"recusa" | "falha" | null>(null);
+  // De quem é o que está na tela: falha na releitura do MESMO contato mantém.
+  const contatoLido = useRef<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
   const [escolhido, setEscolhido] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -128,7 +132,7 @@ export function FollowupDoContato({
   useEffect(() => {
     if (!contactId) return;
     let cancelado = false;
-    setErro(false);
+    setErro(null);
     async function carregar() {
       try {
         // O recorte por contato é do servidor (`?contact_id=`); sem `status`,
@@ -145,11 +149,15 @@ export function FollowupDoContato({
         // afirmou, e o POST recusaria de qualquer jeito.
         setPodeInscrever(rEnroll.meta?.pode_inscrever === true);
         setFluxos(listaDe(rFluxos.data));
-      } catch {
+        contatoLido.current = contactId;
+      } catch (err) {
         if (cancelado) return;
         // Falha de leitura NÃO vira "nada rodando": os dados ficam nulos e a
         // seção some (não afirma nada sobre o negócio em cima de um erro).
-        setErro(true);
+        const recusa = ehRecusaDeAcesso(err);
+        setErro(recusa ? "recusa" : "falha");
+        if (!recusa && contatoLido.current === contactId) return;
+        contatoLido.current = null;
         setDoContato(null);
         setFluxos(null);
         setPodeInscrever(false);
@@ -222,15 +230,26 @@ export function FollowupDoContato({
   if (!contactId) return null;
   const carregando = !erro && (doContato === null || fluxos === null);
   if (carregando) return <Skeleton className="h-14 w-full" data-testid="inbox-followup-carregando" />;
-  if (erro) return null;
+  if (erro === "recusa") return null;
+  const aviso = erro ? (
+    <FalhaDoBloco
+      testid="falha-do-followup"
+      className="mb-2"
+      mensagem={t("Não foi possível carregar o follow-up.")}
+      desatualizado={Boolean(exibido)}
+      onTentar={recarregar}
+    />
+  ) : null;
+  if (aviso && doContato === null) return aviso;
   // Iniciar: a capacidade é do servidor (#3746) e a sessão de suporte não
   // escreve. Parar: régua própria, dita pelo painel (o cancel continua manager+).
   const podeIniciar = !vivo && !somenteLeitura && podeInscrever && fluxosAtivos.length > 0;
   // Nada a mostrar e nada a iniciar: a seção não existe (contrato de RoteirosDoContato).
-  if (!exibido && !podeIniciar) return null;
+  if (!exibido && !podeIniciar) return aviso;
 
   return (
     <section data-testid="inbox-followup">
+      {aviso}
       <h3 className="text-xs font-semibold text-text">{t("Follow-up")}</h3>
       {exibido && (
         <div data-testid="cartao-followup" className="mt-2 rounded-md border border-border p-2 text-xs">

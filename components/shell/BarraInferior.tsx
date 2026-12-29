@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { ContadorDaFila } from "@/components/shell/ContadorDaFila";
 import { ContadorDeCasos } from "@/components/shell/ContadorDeCasos";
 import { GavetaDeNavegacao } from "@/components/shell/MobileSidebar";
+import { SinalDoClique } from "@/components/shell/SinalDoClique";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { sidebarGroups, type NavDestination } from "@/lib/navigation/registry";
@@ -189,6 +190,7 @@ export function BarraInferior() {
                 */}
                 {aba.contador === "fila" && <ContadorDaFila compacto />}
                 {aba.contador === "casos" && <ContadorDeCasos compacto />}
+                <SinalDoClique />
               </Link>
             </li>
           );

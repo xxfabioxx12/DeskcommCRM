@@ -23,6 +23,15 @@ const MAX_ATTEMPTS = 5;
 /** Depois disto, um evento em `processing` é considerado órfão e volta à fila. */
 const PROCESSING_STALE_MS = 10 * 60 * 1000;
 
+/**
+ * Transcrever áudio e descrever imagem levam minutos quando o provedor está lento (medido: até
+ * 11 min numa chamada). O worker trata essa faixa num laço próprio, para ela não segurar mensagem
+ * recebida, download de mídia (o WAHA apaga o arquivo em 180 s) nem automação.
+ */
+const EVENTO_DA_FAIXA_LENTA = "media.derive_requested";
+
+export type FaixaDoDreno = "geral" | "derivacao";
+
 export interface DrainSummary {
   /**
    * Os `skipped` COM motivo, para o resumo poder ser lido de fora do banco.
@@ -178,6 +187,8 @@ export async function drainEventLog(
      * encarrega de não deixar passar mais de um minuto.
      */
     varrerPresos?: boolean;
+    /** Ausente = todos os tipos (cron, relógio, pedido). */
+    faixa?: FaixaDoDreno;
   } = {},
 ): Promise<DrainSummary> {
   const limit = opts.limit ?? 50;
@@ -198,7 +209,7 @@ export async function drainEventLog(
         .filter((h) => !escopo || escopo.handlers.includes(h.key))
         .flatMap((h) => h.events),
     ),
-  ];
+  ].filter((tipo) => !opts.faixa || (tipo === EVENTO_DA_FAIXA_LENTA) === (opts.faixa === "derivacao"));
   if (!handledTypes.length) return summary;
 
   const nowIso = new Date().toISOString();
@@ -378,7 +389,16 @@ export async function drainEventLog(
     for (const id of orgIds) if (!operantes.has(id)) parados.add(id);
   }
 
-  for (const raw of rows ?? []) {
+  // A leitura por IA vai para o FIM do lote: os drenos sem faixa (rota de cron,
+  // relógio, app sem worker) não podem deixar mensagem, mídia nem venda
+  // esperando por ela. Entre os demais a ordem de chegada não muda.
+  const lote = [...(rows ?? [])].sort(
+    (a, b) =>
+      Number((a as { event_type: string }).event_type === EVENTO_DA_FAIXA_LENTA) -
+      Number((b as { event_type: string }).event_type === EVENTO_DA_FAIXA_LENTA),
+  );
+
+  for (const raw of lote) {
     const row = raw as unknown as EventRow;
     summary.scanned += 1;
 

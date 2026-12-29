@@ -309,7 +309,12 @@ export function idsDoSetor(sessoes: readonly SessaoDoSetor[], setor: string): st
  * devolve lista vazia, e quem chama mostra zero conversas. Falha de leitura
  * devolve `null` (sem filtro) com erro no log.
  */
-export async function idsDoSetorEscolhido(organizationId: string, setor: string | null | undefined): Promise<string[] | null> {
+export async function idsDoSetorEscolhido(
+  organizationId: string,
+  setor: string | null | undefined,
+  /** `estrito`: falha de leitura lança, em vez de valer como "sem escolha". */
+  opcoes: { estrito?: boolean } = {},
+): Promise<string[] | null> {
   const nome = setor?.trim();
   if (!nome || nome.length > 80) return null;
   try {
@@ -320,6 +325,8 @@ export async function idsDoSetorEscolhido(organizationId: string, setor: string 
     if (error) throw new Error(error.message);
     return idsDoSetor((data ?? []) as SessaoDoSetor[], nome);
   } catch (erro) {
+    // Estrito: quem chama registra a falha com a rota; aqui seria a segunda linha.
+    if (opcoes.estrito) throw erro;
     logarFalha(organizationId, erro);
     return null;
   }
@@ -331,6 +338,22 @@ export async function filtroDoSetorEstrito(organizationId: string, userId: strin
   const bloqueados = await bloqueadosDaSessao(admin, organizationId, userId);
   if (bloqueados.length === 0) return null;
   return predicadoDoSetor(bloqueados, userId, await participacoesDe(admin, organizationId, userId));
+}
+
+/**
+ * O recorte numa carga só, para quem precisa do filtro E dos números bloqueados
+ * (as contagens: parte vai pelo `or=`, parte por parâmetro da função do banco).
+ * Falha LANÇA: a contagem nunca sai sem o recorte (a lista segue com `filtroDoSetorPara`).
+ */
+export async function recorteDoSetorPara(
+  organizationId: string,
+  userId: string,
+): Promise<{ bloqueados: string[]; filtro: string | null }> {
+  const admin = createAdminClient();
+  const bloqueados = await bloqueadosDaSessao(admin, organizationId, userId);
+  if (bloqueados.length === 0) return { bloqueados, filtro: null };
+  const participando = await participacoesDe(admin, organizationId, userId);
+  return { bloqueados, filtro: predicadoDoSetor(bloqueados, userId, participando) };
 }
 
 export async function filtroDoSetorPara(organizationId: string, userId: string): Promise<string | null> {
@@ -355,6 +378,8 @@ export async function exigirConversaDoSetor(opts: {
   /** O papel que o `requireRole` acabou de ler, para não ler de novo. */
   papel?: string | null;
   idioma?: Idioma | null;
+  /** Recebe a falha antes do 503, para a rota gravar de onde veio. */
+  aoFalhar?: (erro: unknown) => void;
 }): Promise<Response | null> {
   const { organizationId, userId, conversationId, requestId, papel, idioma } = opts;
   const t = (texto: string) => traduzir(texto, idioma ?? "pt-BR");
@@ -370,7 +395,7 @@ export async function exigirConversaDoSetor(opts: {
       .eq("organization_id", organizationId)
       .eq("id", conversationId)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
     if (!data) return null;
     const conversa = data as { id: string; channel_session_id: string | null; assigned_to_user_id: string | null };
     if (!conversaBloqueada(bloqueados, userId, conversa)) return null;
@@ -380,6 +405,7 @@ export async function exigirConversaDoSetor(opts: {
     return null;
   } catch (erro) {
     logarFalha(organizationId, erro);
+    opts.aoFalhar?.(erro);
     return fail("internal_error", t("Não foi possível conferir o setor desta conversa."), 503, { requestId });
   }
 }

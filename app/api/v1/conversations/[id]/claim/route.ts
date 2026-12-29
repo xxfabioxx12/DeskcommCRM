@@ -24,6 +24,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { claimConversationSchema, validateRequest } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { registrarErroDaRota } from "@/lib/log/erro-da-rota";
 import { exigirConversaDoSetor } from "@/lib/inbox/recorte-do-setor";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
+  const inicio = Date.now();
   const { id } = await ctx.params;
   const supabase = await createClient();
 
@@ -51,6 +53,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     requestId,
     papel: authz.org.role,
     idioma: authz.user.idioma,
+    aoFalhar: (erro) => registrarErroDaRota({ metodo: "POST", rota: "/api/v1/conversations/[id]/claim", requestId, inicio, status: 503 }, erro as Error),
   });
   if (foraDoSetor) return foraDoSetor;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
@@ -76,7 +79,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     requestId,
     expectedAssignee: input.expected_assignee,
   });
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) {
+    registrarErroDaRota({ metodo: "POST", rota: "/api/v1/conversations/[id]/claim", requestId, inicio }, error);
+    return fail("internal_error", error.message, 500, { requestId });
+  }
   if (!conv) return fail("state_conflict", t("Outro atendente já assumiu."), 409, { requestId });
 
   return ok(conv, { requestId });
