@@ -129,7 +129,6 @@ function useAgendamentosDaEmpresa(pagina: number, ativo: boolean) {
       ),
     enabled: ativo,
     staleTime: 0,
-    retry: 3,
     refetchOnWindowFocus: true,
   });
 }
@@ -142,7 +141,6 @@ function useAgendamentos(conversationId: string) {
         `/api/v1/mensagens-agendadas?conversation_id=${encodeURIComponent(conversationId)}`,
       ),
     staleTime: 0,
-    retry: 3,
     refetchOnWindowFocus: true,
   });
 }
@@ -180,7 +178,6 @@ function useOcorrencias(conversationId: string, ativo: boolean) {
       ),
     enabled: ativo,
     staleTime: 0,
-    retry: 3,
     refetchOnWindowFocus: true,
   });
 }
