@@ -311,6 +311,8 @@ export function ConversationListItem({
   const unread = conversation.unread_count_for_assignee ?? 0;
   const situacao = simples ? situacaoDaLinha(conversation) : null;
   const pendente = situacao?.tipo === "pendente";
+  // A bolinha diz "ninguém da equipe abriu": segue o contador, que é da conversa.
+  const naoVista = simples && unread > 0;
 
   /**
    * TOQUE LONGO (#5589): ~450 ms com o dedo parado no cartão entra no modo
@@ -602,7 +604,7 @@ export function ConversationListItem({
             <span
               className={cn(
                 "truncate text-sm",
-                (simples ? pendente : unread > 0)
+                (simples ? naoVista : unread > 0)
                   ? "font-semibold text-text"
                   : "font-medium text-text",
                 c?.is_anonymized && "font-normal italic text-text-muted",
@@ -677,34 +679,38 @@ export function ConversationListItem({
           )}
         </div>
 
-        {situacao && (
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <span
-              data-testid={`resposta-${conversation.id}`}
-              className={cn(
-                "truncate rounded-full px-2 py-px text-xs font-medium",
-                pendente ? "bg-error-bg text-error-fg" : "bg-surface-elevated text-text-muted",
-              )}
-            >
-              {pendente && situacao.quando
-                ? `${t("Sem resposta há")} ${tempoDeEspera(situacao.quando, agora, localeDaData)}`
-                : [
-                    situacao.tipo === "fechada"
-                      ? t("Fechada")
-                      : situacao.tipo === "enviada"
-                        ? t("Enviada")
-                        : t("Respondida"),
-                    situacao.quando && quandoFoi(situacao.quando, agora, t),
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-            </span>
-            {pendente && (
+        {(situacao || naoVista) && (
+          <div className="mt-1 flex items-center justify-between gap-1">
+            {situacao && (
+              <span
+                data-testid={`resposta-${conversation.id}`}
+                className={cn(
+                  "truncate rounded-full px-1.5 py-px text-xs font-medium",
+                  pendente && naoVista
+                    ? "bg-error-bg text-error-fg"
+                    : "bg-surface-elevated text-text-muted",
+                )}
+              >
+                {pendente && situacao.quando
+                  ? `${t("Sem resposta há")} ${tempoDeEspera(situacao.quando, agora, localeDaData)}`
+                  : [
+                      situacao.tipo === "fechada"
+                        ? t("Fechada")
+                        : situacao.tipo === "enviada"
+                          ? t("Enviada")
+                          : t("Respondida"),
+                      situacao.quando && quandoFoi(situacao.quando, agora, t),
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+              </span>
+            )}
+            {naoVista && (
               <span
                 role="img"
-                aria-label={t("Espera resposta")}
-                title={t("Espera resposta")}
-                className="size-2.5 shrink-0 rounded-full bg-error"
+                aria-label={t("Ainda não vista")}
+                title={t("Ainda não vista")}
+                className="ml-auto size-2.5 shrink-0 rounded-full bg-error"
               />
             )}
           </div>

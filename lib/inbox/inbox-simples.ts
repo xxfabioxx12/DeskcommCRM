@@ -101,7 +101,7 @@ export function secaoDaLista(iso: string | null | undefined, agora: Date): Secao
 }
 
 /**
- * O que a linha diz sobre a resposta. `pendente` recebe a bolinha.
+ * O que a linha diz sobre a resposta. A bolinha não sai daqui: segue o não lido.
  *
  * Quem respondeu (pessoa ou IA) não está gravado na conversa, então o texto diz
  * só que houve resposta e quando.
