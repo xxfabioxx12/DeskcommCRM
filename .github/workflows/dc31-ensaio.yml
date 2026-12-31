@@ -1,0 +1,24 @@
+name: dc31-banco-ensaio
+on:
+  push:
+    branches: ["deskcom/DC-20261231-01-banco-ensaio"]
+permissions:
+  contents: read
+jobs:
+  ensaio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TEST_DB_IMAGE: pgvector/pgvector:pg15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 3
+      - uses: ./.github/actions/preparar-node
+      - name: depois (baseline novo) e pacote
+        run: pnpm test:db tests/invariants/fork-9066 tests/invariants/zz-ensaio-9066
+      - name: antes (baseline antigo, esperado falhar)
+        run: |
+          git show HEAD~2:supabase/baseline.sql > supabase/baseline.sql
+          if pnpm test:db tests/invariants/fork-9066; then echo "ERRO: passou sem a mudança"; exit 1; fi
+          echo "FALHOU ANTES, como esperado"
