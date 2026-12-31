@@ -71,7 +71,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível salvar o Inbox simples.": { es: "No se pudo guardar el Inbox simple." },
   "De quem": { es: "De quién" },
   "Respondida": { es: "Respondida" },
-  "Espera resposta": { es: "Espera respuesta" },
+  "Ainda não vista": { es: "Aún no vista" },
   "tudo respondido": { es: "todo respondido" },
   "Dias anteriores": { es: "Días anteriores" },
   "Ambos": { es: "Ambos" },
