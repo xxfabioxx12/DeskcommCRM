@@ -420,11 +420,9 @@ export function ConversationListItem({
     : t("Usar como exemplo para a IA");
 
   const temSelos =
-    (!simples &&
-      (visibleTags.length > 0 ||
-        exemploMarcado ||
-        (mostrarAtendente && comando.quem === "humano") ||
-        (mostrarCanal && rotuloCanal != null))) ||
+    (!simples && (visibleTags.length > 0 || exemploMarcado)) ||
+    (mostrarAtendente && comando.quem === "humano") ||
+    (mostrarCanal && rotuloCanal != null) ||
     Boolean(c?.is_blocked) ||
     Boolean(c?.is_anonymized);
 
@@ -820,7 +818,7 @@ export function ConversationListItem({
                 )}
               </div>
             )}
-            {!simples && mostrarAtendente && comando.quem === "humano" && (
+            {mostrarAtendente && comando.quem === "humano" && (
               <OwnerBadge ownerKind="user" ownerName={comando.nome ?? t("Atendente")} compacto />
             )}
             {/* #2383: `min-w-0` + `max-w` + `truncate` — o mesmo tratamento do
@@ -828,7 +826,7 @@ export function ConversationListItem({
                 nome de canal comprido ESTOURARIA a faixa para fora da coluna da
                 lista (critério de aceite: layout utilizável com nomes maiores).
                 O `title` devolve o texto inteiro para quem passa o mouse. */}
-            {!simples && mostrarCanal && rotuloCanal && (
+            {mostrarCanal && rotuloCanal && (
               // #5469: a cor vem do ID do canal (`RotuloDoCanal`), estável entre
               // telas e recarregamentos. O nome continua no rótulo — quem não
               // distingue os tons lê o mesmo texto de antes.
