@@ -1,0 +1,16 @@
+# DC-20261231-01: parte 1/8 dos testes unitários, que o ci pula quando o lint:channels falha antes.
+name: qa-dc31
+on:
+  push:
+    branches: ["deskcom/DC-20261231-01-qa-*"]
+permissions:
+  contents: read
+jobs:
+  # Parte 1/8 dos testes unitários: no CI ela não roda quando o lint:channels falha antes.
+  parte1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/preparar-node
+      - run: pnpm test:unit --project produto --shard=1/8
