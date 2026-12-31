@@ -14,12 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 4
+          fetch-depth: 0
       - uses: ./.github/actions/preparar-node
       - name: depois (baseline novo) e pacote
-        run: pnpm test:db tests/invariants/fork-9066 tests/invariants/zz-ensaio-9066
+        run: pnpm test:db tests/invariants/fork-9066 tests/invariants/zz-ensaio-9066 tests/invariants/gov-3-assignment tests/invariants/gov-5d
       - name: antes (baseline antigo, esperado falhar)
         run: |
-          git show HEAD~3:supabase/baseline.sql > supabase/baseline.sql
+          git show 5449043a367122c3a54c873577a28f41dbdbbb7f:supabase/baseline.sql > supabase/baseline.sql
           if pnpm test:db tests/invariants/fork-9066; then echo "ERRO: passou sem a mudança"; exit 1; fi
           echo "FALHOU ANTES, como esperado"
